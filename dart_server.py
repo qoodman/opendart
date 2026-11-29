@@ -158,6 +158,8 @@ SETTINGS_SPEC = [
     ("알림", "DART_NOTIFY_EX_NPS", "국민연금 공시는 알리지 않기", "bool", "0", ""),
     ("시장·정책", "DART_MARKET", "시장 지표 받기 (지수·금리·환율·통화량)", "bool", "1",
      "금리·환율·통화량은 한국은행 ECOS 키가 필요합니다. 이 앱 .env에 없으면 부동산 앱 키를 씁니다."),
+    ("시장·정책", "DART_BIGMONEY", "큰 자금 흐름 받기 (선물·현물 투자자별 순매수)", "bool", "1",
+     "시장 수집 때 코스피200 선물·코스피·코스닥의 개인·외국인·기관 순매수를 최근 며칠치 받아 쌓습니다 (네이버, 키 불필요)."),
     ("시장·정책", "DART_POLICY", "주식 정책 소식 받기 (보도자료·법령·국회 법안)", "bool", "1",
      "공공데이터포털·법제처·열린국회정보 키를 부동산 앱과 같이 씁니다."),
     ("시장·정책", "DART_POLICY_NOTIFY", "새 정책 소식 알림 보내기", "bool", "1", "첫 수집은 기준선이라 알림이 없습니다."),
@@ -737,6 +739,17 @@ def run_market_policy(log=print):
         except Exception as e:
             out["concentration"] = f"실패: {e}"
             log(f"코스피 쏠림 받기 실패: {e}")
+    if env("DART_BIGMONEY", "1") != "0":        # 시장 화면 '큰 자금': 선물·현물 투자자별 순매수 (네이버, 최근 며칠만 가볍게)
+        try:
+            import big_money
+            c_ = sqlite3.connect(results_db())
+            try:
+                out["big_money"] = big_money.run(c_, days=7, log=log)
+            finally:
+                c_.close()
+        except Exception as e:
+            out["big_money"] = f"실패: {e}"
+            log(f"큰 자금 받기 실패: {e}")
     if env("DART_MKT_ALERT", "1") != "0":       # 코스피 낙폭·변동성 단계가 바뀌면 푸시 알림 (상태가 바뀔 때만)
         try:
             import market_alert
@@ -1079,6 +1092,36 @@ def foreign_run():
         return False, f"시작하지 못했어요: {type(e).__name__}: {str(e)[:100]}"
     threading.Thread(target=proc.wait, daemon=True).start()
     return True, "외국인 지분 계산을 시작했어요. 종목이 많아 10분쯤 걸려요."
+
+
+def bigmoney_run():
+    """시장 화면의 '큰 자금 받기': 코스피200 선물·코스피·코스닥 투자자별 순매수를 최근 130일 받음. 별도 프로세스. (성공 여부, 안내)"""
+    import subprocess
+    import legis
+    st = legis.read_status(str(data_dir() / "bigmoney_status.json"))
+    if st and st.get("running"):
+        return False, "이미 진행 중이에요."
+
+    def lower_priority():
+        try:
+            os.nice(10)
+        except OSError:
+            pass
+    try:
+        logf = open(data_dir() / "bigmoney.log", "ab")
+        proc = subprocess.Popen([sys.executable, str(ROOT / "dart_server.py"), "bigmoney-sync"], cwd=str(ROOT), stdout=logf, stderr=subprocess.STDOUT,
+                                start_new_session=True, preexec_fn=lower_priority)
+    except Exception as e:
+        return False, f"시작하지 못했어요: {type(e).__name__}: {str(e)[:100]}"
+    threading.Thread(target=proc.wait, daemon=True).start()
+    return True, "큰 자금 받기를 시작했어요. 최근 130일을 받아서 1~2분 걸려요."
+
+
+def cmd_bigmoney_sync(args):
+    """(서버 내부용) bigmoney_run()이 띄우는 별도 프로세스"""
+    import big_money
+    big_money.run_job(str(results_db()), str(data_dir() / "bigmoney_status.json"), log=lambda m: print(m, flush=True))
+    return 0
 
 
 def cmd_foreign_sync(args):
@@ -2228,7 +2271,7 @@ def check_update():
 
 
 JOB_FILES = [("world_status.json", "해외 증시 받기"), ("dispute_status.json", "지분분쟁 분석"), ("fin_status.json", "재무제표 분석"), ("fin_clue_status.json", "재무 단서 수집"),
-             ("float_status.json", "전 종목 지분 스캔"), ("foreign_status.json", "외국인 지분 계산"), ("legstudy_status.json", "입법 주가 분석"), ("legis_status.json", "입법 영향 기업 준비")]
+             ("float_status.json", "전 종목 지분 스캔"), ("foreign_status.json", "외국인 지분 계산"), ("bigmoney_status.json", "큰 자금 흐름 받기"), ("legstudy_status.json", "입법 주가 분석"), ("legis_status.json", "입법 영향 기업 준비")]
 QUEUE_MAX_SEC = 6 * 3600
 
 
@@ -2697,7 +2740,7 @@ def cmd_web(args):
                     update_info=update_info, check_update=check_update, start_update=start_update,
                     backup_list=backup_list, backup_busy=backup_busy, backup_start=backup_start,
                     backup_file=backup_file, krx_key=krx_key_now, save_krx_key=save_krx_key,
-                    ext_check=ext_check, news_refresh=news_refresh_web, bills_action=bills_action, legis_prepare=legis_prepare, legis_action=legis_action, event_action=event_action, legstudy_run=legstudy_run, fin_run=fin_run, world_run=world_run, picks_snapshot=picks_snapshot, cancel_update_queue=cancel_update_queue, stop_job=stop_job, job_details=job_details, dispute_run=dispute_run, dispute_tag=dispute_tag, dispute_reset=dispute_reset, dispute_refresh=dispute_refresh, float_run=float_run, foreign_run=foreign_run, fin_clue_run=fin_clue_run, fin_action=fin_action, datagokr_key=lambda: env_shared("DATA_GO_KR_KEY"))
+                    ext_check=ext_check, news_refresh=news_refresh_web, bills_action=bills_action, legis_prepare=legis_prepare, legis_action=legis_action, event_action=event_action, legstudy_run=legstudy_run, fin_run=fin_run, world_run=world_run, picks_snapshot=picks_snapshot, cancel_update_queue=cancel_update_queue, stop_job=stop_job, job_details=job_details, dispute_run=dispute_run, dispute_tag=dispute_tag, dispute_reset=dispute_reset, dispute_refresh=dispute_refresh, float_run=float_run, foreign_run=foreign_run, bigmoney_run=bigmoney_run, fin_clue_run=fin_clue_run, fin_action=fin_action, datagokr_key=lambda: env_shared("DATA_GO_KR_KEY"))
     serve(results_db(), host=args.host, port=args.port, child_env=child_env,
           get_key=lambda: read_env_file().get("DART_API_KEY", "") or os.environ.get("DART_API_KEY", ""),
           save_key=save_key, settings_api=settings_api)
@@ -2727,6 +2770,7 @@ def main(argv=None):
     sub.add_parser("fin-clues", help="(내부용) 공시 단서 받기 작업")
     sub.add_parser("float-sync", help="(내부용) 품절주 유통주식 계산 작업")
     sub.add_parser("foreign-sync", help="(내부용) 시장 전체 외국인 지분 계산 작업")
+    sub.add_parser("bigmoney-sync", help="(내부용) 큰 자금 흐름(투자자별 순매수) 받기 작업")
     sub.add_parser("update", help="최신 코드 받아 설치")
     sub.add_parser("net-check")
     sub.add_parser("notify-test")
@@ -2743,7 +2787,7 @@ def main(argv=None):
     _enable_wal()
     return {"run": cmd_run, "web": cmd_web, "net-check": cmd_net_check, "notify-test": cmd_notify_test,
             "status": cmd_status, "set-env": cmd_set_env, "hk-check": cmd_hk_check, "reports-check": cmd_hk_check, "market-check": cmd_market_check, "parse-check": cmd_parse_check,
-            "tick": cmd_tick, "update": cmd_update, "legis-prepare": cmd_legis_prepare, "legis-study": cmd_legis_study, "fin-analyze": cmd_fin_analyze, "world-sync": cmd_world_sync, "dispute-sync": cmd_dispute_sync, "float-sync": cmd_float_sync, "foreign-sync": cmd_foreign_sync, "fin-clues": cmd_fin_clues}[a.cmd](a)
+            "tick": cmd_tick, "update": cmd_update, "legis-prepare": cmd_legis_prepare, "legis-study": cmd_legis_study, "fin-analyze": cmd_fin_analyze, "world-sync": cmd_world_sync, "dispute-sync": cmd_dispute_sync, "float-sync": cmd_float_sync, "foreign-sync": cmd_foreign_sync, "bigmoney-sync": cmd_bigmoney_sync, "fin-clues": cmd_fin_clues}[a.cmd](a)
 
 
 if __name__ == "__main__":

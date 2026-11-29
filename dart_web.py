@@ -1215,6 +1215,48 @@ def _foreign_card(conn, q=None):
             '스냅샷은 받은 날 기준이고, 보유율은 직전 거래일 값일 수 있어요.</div>' + flash + btn + '</details></div>')
 
 
+def _bigmoney_card(conn, q=None):
+    """시장: 큰 자금 흐름 — 코스피200 선물·현물 투자자별 순매수 (외국인·기관·개인)"""
+    import big_money as bmn
+    import legis as lg
+    d = Path(_DATA_DIR["path"] or ".")
+    st = lg.read_status(str(d / "bigmoney_status.json"))
+    running = bool(st and st.get("running"))
+    msg = (q or {}).get("bmsg", "")
+    flash = f'<div class="muted" style="font-size:12px;margin:4px 0">{escape(msg)}</div>' if msg else ""
+    data = bmn.load(conn)
+    btn = ('<form method="post" action="/bigmoney/run" class="filters" style="margin:6px 0 0">'
+           f'<button{" disabled" if running else ""}>{"진행 중…" if running else ("큰 자금 새로 받기" if data else "큰 자금 받기")}</button>'
+           '<span class="muted" style="font-size:12px">최근 130일을 받아요(1~2분, 키 불필요). 이후엔 시장 수집 때 며칠치씩 이어서 쌓여요.</span></form>' + status_steps_html(st, running))
+    head = '<div class="card"><details open><summary><b>큰 자금 흐름 — 선물·현물 투자자별 순매수</b></summary>'
+    if not data:
+        return head + '<div class="muted" style="font-size:13px">아직 자료가 없어요. 아래 버튼으로 받아 주세요.</div>' + flash + btn + '</details></div>'
+    f = lambda v: "-" if v is None else f"{v:+,.0f}"
+    cls = lambda v: "" if not v else (' class="up"' if v > 0 else ' class="down"')
+    rows = ""
+    graph = ""
+    for sym, label in bmn.MARKETS:
+        sm = data.get(sym)
+        if not sm:
+            continue
+        for lab, key in (("어제·마지막", "d1"), ("5일", "s5"), ("20일", "s20"), ("60일", "s60")):
+            x = sm[key]
+            rows += (f'<tr><td>{escape(label) if key == "d1" else ""}</td><td>{lab}</td>'
+                     f'<td{cls(x["foreign"])}><b>{f(x["foreign"])}</b></td><td{cls(x["inst"])}>{f(x["inst"])}</td><td{cls(x["personal"])}>{f(x["personal"])}</td></tr>')
+    fut = data.get("FUT")
+    if fut and len(fut["cum"]) >= 2:
+        graph = line_chart([dict(name="선물 외국인 누적 순매수", pts=[(a, round(b)) for a, b in fut["cum"]], color="s1")], yfmt="{:,.0f}")
+    strk = ""
+    if fut and fut["streak"]:
+        strk = f'<span class="chip {"up" if fut["streak"] > 0 else "down"}">선물 외국인 {abs(fut["streak"])}일 연속 순{"매수" if fut["streak"] > 0 else "매도"}</span> '
+    last = max(v["last"] for v in data.values())
+    return (head + f'<div style="margin:6px 0">{strk}<span class="muted" style="font-size:12px">기준 {escape(last)} · 값은 네이버가 주는 순매수 수치 그대로(단위는 네이버 표기, 억원 기준으로 보여요)</span></div>'
+            + graph + f'<div class="scroll"><table><tr><th>시장</th><th>기간</th><th>외국인</th><th>기관</th><th>개인</th></tr>{rows}</table></div>'
+            '<div class="muted" style="font-size:11px;margin-top:4px">+는 순매수, −는 순매도. 선물에서 외국인이 계속 팔고 현물에서 사는 식의 엇갈림은 차익거래·헤지일 수 있어서 방향만으로 읽으면 안 돼요. '
+            '선물 순매수 단위는 네이버 표기를 확인하지 못해 억원이라고 가정한 값이에요. 투자자 분류에서 "기관"은 금융투자·연기금 등을 합친 값이고, 헤지펀드·CTA만 따로 떼어 볼 수는 없어요. 받은 날부터 쌓이고 투자 권유가 아닙니다.</div>'
+            + flash + btn + '</details></div>')
+
+
 def _conc_card(conn):
     """시장: 코스피 쏠림 — 상위 종목 비중과 변동성 (두 종목이 지수의 절반이면 분산이 안 돼요)"""
     import concentration as cc
@@ -2025,7 +2067,7 @@ def view_market(conn, q_=None):
             + f'<div class="muted">{escape(i.reason)}</div>'
             + sparkline(i.points)
             + (f'<div class="muted" style="font-size:12px">{escape(i.note)}</div>' if i.note else "") + "</div>")
-    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
 
 
 def cycle_brief_card(conn):
@@ -8907,6 +8949,12 @@ def make_handler(db_path, status_path, run_cmd, child_env=None, get_key=None, sa
                 S = settings()
                 ok, why = S["foreign_run"]() if "foreign_run" in S else (False, "이 서버 버전은 지원하지 않아요")
                 return self._redirect("/market?" + urlencode({"fmsg": ("✔ " if ok else "✖ ") + why}))
+            if path == "/bigmoney/run" and settings_api:
+                n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                self.rfile.read(n)
+                S = settings()
+                ok, why = S["bigmoney_run"]() if "bigmoney_run" in S else (False, "이 서버 버전은 지원하지 않아요")
+                return self._redirect("/market?" + urlencode({"bmsg": ("✔ " if ok else "✖ ") + why}))
             if path == "/float/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "ignore")).items()}
