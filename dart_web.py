@@ -1607,7 +1607,7 @@ def view_crash(conn, q):
              '<li><b>분할 규칙은 미리 적어 두기</b>: 낙폭 구간마다 어느 만큼 살지 정해 두면 공포 속에서 판단하지 않아도 돼요.</li>'
              '<li><b>하나가 아니라 유형이 다른 자산</b>: 위 2번 표처럼 유형이 바뀌면 방어가 되는 자산도 바뀌어요.</li></ul>'
              '<div class="muted" style="font-size:12px;margin-top:6px">관련 화면: <a href="/cycle">투자 사이클</a> · <a href="/diag">하락 점검</a> · <a href="/ideas?t=picks">투자처(해외·다자산)</a> · <a href="/world">해외 증시 ETF</a></div></div>')
-    return page("동반 하락 대응", intro + _fresh_card(conn) + _vol_card(conn) + _foreign_card(conn, q) + _conc_card(conn) + _nps_card(conn) + diag + past + _stress_card(conn) + _lev_card() + split + _plan_card(conn) + alloc + check)
+    return page("동반 하락 대응", intro + _fresh_card(conn) + _vol_card(conn) + _foreign_card(conn, q) + _conc_card(conn) + _nps_card(conn) + diag + past + _stress_card(conn) + split + _plan_card(conn) + alloc + check)
 
 
 def view_derivs(conn, q):
@@ -6388,11 +6388,11 @@ IDEA_TABS = {"overall": "종합", "mine": "내 종목 점수", "cheap": "기관 
              "rank": "종목 순위", "score": "점수표 (오일전문가)", "perf": "운용사 성적표",
              "lynch": "피터 린치", "buffett": "워렌 버핏",
              "graham": "벤저민 그레이엄", "magic": "마법공식", "fscore": "F-스코어", "momentum": "모멘텀",
-             "legis": "입법 영향 기업", "legstudy": "입법 주가 분석", "fin": "재무제표 분석", "dispute": "지분분쟁", "float": "품절주", "tenbagger": "텐배거 후보", "turnaround": "흑자전환 임박", "picks": "투자처"}
-IDEA_GROUPS = [["overall", "mine", "cheap", "cluster", "super", "legis", "rank", "lynch", "buffett", "graham", "magic", "fscore", "momentum", "score", "perf", "legstudy", "fin", "dispute", "float", "tenbagger", "turnaround", "picks"]]     # 위쪽 메뉴의 '아이디어' 하나로 합침 (예전 '분석' 탭들 포함)
+             "legis": "입법 영향 기업", "legstudy": "입법 주가 분석", "fin": "재무제표 분석", "dispute": "지분분쟁", "float": "품절주", "tenbagger": "텐배거 후보", "turnaround": "흑자전환 임박", "picks": "투자처", "plan": "집중투자 플랜"}
+IDEA_GROUPS = [["overall", "mine", "cheap", "cluster", "super", "legis", "rank", "lynch", "buffett", "graham", "magic", "fscore", "momentum", "score", "perf", "legstudy", "fin", "dispute", "float", "tenbagger", "turnaround", "picks", "plan"]]     # 위쪽 메뉴의 '아이디어' 하나로 합침 (예전 '분석' 탭들 포함)
 
 
-IDEA_SECTIONS = [("점수", ["picks", "overall", "mine"]), ("투자 방법", ["lynch", "buffett", "graham", "magic", "fscore", "momentum"]),
+IDEA_SECTIONS = [("점수", ["picks", "overall", "mine"]), ("투자 방법", ["lynch", "buffett", "graham", "magic", "fscore", "momentum", "plan"]),
                  ("종목 찾기", ["cheap", "cluster", "super", "legis", "fin", "dispute", "float", "tenbagger", "turnaround", "rank"]), ("평가·성적", ["score", "perf", "legstudy"])]
 
 
@@ -6828,6 +6828,12 @@ def view_ideas(conn, q):
         _CTX.pre = idea_tabs_row("picks")
         try:
             return view_picks(conn, q)
+        finally:
+            _CTX.pre = ""
+    if q.get("t") == "plan":
+        _CTX.pre = idea_tabs_row("plan")
+        try:
+            return page("집중투자 플랜", '<div class="card"><b>집중투자 플랜</b><div class="muted" style="font-size:13px;margin-top:4px">하나에 크게 거는 투자(특히 빚을 낸 투자)는 시작 전에 근거·무효화 조건·출구를 적고, 반대매매가 오는 가격을 계산해 두는 게 핵심이에요. 레버리지 폭락 사례는 <a href="/crash">동반 하락 대응</a>의 스트레스 테스트에서 볼 수 있어요.</div></div>' + _lev_card())
         finally:
             _CTX.pre = ""
     if q.get("t") == "turnaround":
