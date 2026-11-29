@@ -1286,6 +1286,45 @@ def _cot_card(conn, q=None):
             '한 선물의 포지션이라 다른 곳에서 헤지했을 수 있고, 극단 분위는 반대 방향 전환의 근거가 아니라 쏠림을 알리는 참고예요. 투자 권유가 아닙니다.</div>' + flash + btn + '</details></div>')
 
 
+def _f13_card(conn, q=None):
+    """시장: SEC 13F — 큰 펀드의 최근 분기 보유와 직전 분기 대비 변화"""
+    import sec_13f as sf
+    import legis as lg
+    d = Path(_DATA_DIR["path"] or ".")
+    st = lg.read_status(str(d / "f13_status.json"))
+    running = bool(st and st.get("running"))
+    msg = (q or {}).get("fmsg13", "")
+    flash = f'<div class="muted" style="font-size:12px;margin:4px 0">{escape(msg)}</div>' if msg else ""
+    data = sf.load(conn)
+    btn = ('<form method="post" action="/f13/run" class="filters" style="margin:6px 0 0">'
+           f'<button{" disabled" if running else ""}>{"진행 중…" if running else ("13F 새로 받기" if data else "13F 받기")}</button>'
+           '<span class="muted" style="font-size:12px">펀드마다 최근 두 분기를 받아요(1~2분, 키 불필요). 새 신고는 분기 후 45일 안에 나와요. 볼 펀드는 설정에서 바꿀 수 있어요.</span></form>' + status_steps_html(st, running))
+    head = '<div class="card"><details><summary><b>큰 펀드의 미국 주식 보유 — SEC 13F</b></summary>'
+    if not data:
+        return head + '<div class="muted" style="font-size:13px">아직 자료가 없어요. 아래 버튼으로 받아 주세요.</div>' + flash + btn + '</details></div>'
+    money = lambda v: "-" if v is None else (f"${v / 1e9:,.1f}B" if v >= 1e9 else f"${v / 1e6:,.0f}M")
+    pc = lambda r: f' <span class="muted" style="font-size:11px">{escape(r["pc"].lower())}</span>' if r["pc"] else ""
+    chip = lambda r: ("" if r["kind"] == "유지" else f'<span class="chip {"up" if r["kind"] in ("신규", "증가") else "down"}" style="font-size:11px">{r["kind"]}' + ("" if r["chg"] is None or r["kind"] in ("신규", "청산") else f' {r["chg"]:+.0%}') + '</span>')
+    blocks = ""
+    for f in data:
+        c = f["cmp"]
+        first = c.get("first")
+        trs = "".join(f'<tr><td>{escape(r["issuer"])}{pc(r)}</td><td>{r["weight"]:.1%}</td><td>{money(r["value"])}</td><td>{"" if first else chip(r)}</td></tr>' for r in c["rows"][:12])
+        news = [r for r in c["rows"] if r["kind"] == "신규"][:5]
+        gone = c["gone"][:5]
+        extra = ""
+        if not first and news:
+            extra += '<div style="font-size:12px;margin-top:4px"><b>신규 편입</b> ' + ", ".join(f'{escape(r["issuer"])}({money(r["value"])})' for r in news) + '</div>'
+        if not first and gone:
+            extra += '<div style="font-size:12px;margin-top:2px"><b>전량 정리</b> ' + ", ".join(f'{escape(r["issuer"])}({money(r["prev_value"])})' for r in gone) + '</div>'
+        blocks += (f'<details style="margin:6px 0"><summary><b>{escape(f["label"])}</b> <span class="muted" style="font-size:12px">{escape(f["sec_name"])} · {escape(f["report_date"])} 기준 · 보유 {money(f["total"])} · {f["n"]:,}종목'
+                   + ("" if not f["prev_total"] else f' · 직전 분기 대비 {(f["total"] / f["prev_total"] - 1):+.0%}') + '</span></summary>'
+                   f'<div class="scroll"><table><tr><th>종목</th><th>비중</th><th>평가액</th><th>직전 분기 대비</th></tr>{trs}</table></div>{extra}</details>')
+    return (head + '<div class="muted" style="font-size:12px;margin:4px 0">운용자산 1억 달러 이상 기관이 분기마다 내는 미국 상장 주식 보유 신고예요. 아래는 평가액 큰 순이고, 변화는 직전 분기와 주식 수를 비교한 값(±5% 안은 유지)이에요.</div>'
+            + blocks + '<div class="muted" style="font-size:11px;margin-top:4px">분기 말 기준이고 45일 뒤에 나와서 지금 포지션이 아니에요. 롱 포지션(주식·ETF·옵션)만 있고 공매도·선물·한국 주식은 없어요. 옵션(콜·풋)은 종목 뒤에 표시했어요. '
+            '"이름"은 SEC에 등록된 이름이라 화면의 펀드 이름과 다르면 CIK를 확인해 주세요. 투자 권유가 아닙니다.</div>' + flash + btn + '</details></div>')
+
+
 def _cta_card(conn):
     """시장: 추세추종(CTA) 추정 포지션 — 지수 가격만으로 전형적인 추세추종 규칙을 적용한 어림값"""
     import cta_model as cm
@@ -2129,7 +2168,7 @@ def view_market(conn, q_=None):
             + f'<div class="muted">{escape(i.reason)}</div>'
             + sparkline(i.points)
             + (f'<div class="muted" style="font-size:12px">{escape(i.note)}</div>' if i.note else "") + "</div>")
-    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _cot_card(conn, q_) + _cta_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _cot_card(conn, q_) + _cta_card(conn) + _f13_card(conn, q_) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
 
 
 def cycle_brief_card(conn):
@@ -9023,6 +9062,12 @@ def make_handler(db_path, status_path, run_cmd, child_env=None, get_key=None, sa
                 S = settings()
                 ok, why = S["bigmoney_run"]() if "bigmoney_run" in S else (False, "이 서버 버전은 지원하지 않아요")
                 return self._redirect("/market?" + urlencode({"bmsg": ("✔ " if ok else "✖ ") + why}))
+            if path == "/f13/run" and settings_api:
+                n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                self.rfile.read(n)
+                S = settings()
+                ok, why = S["f13_run"]() if "f13_run" in S else (False, "이 서버 버전은 지원하지 않아요")
+                return self._redirect("/market?" + urlencode({"fmsg13": ("✔ " if ok else "✖ ") + why}))
             if path == "/cot/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 self.rfile.read(n)
