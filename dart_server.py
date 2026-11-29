@@ -154,6 +154,8 @@ SETTINGS_SPEC = [
      "목표가·투자의견은 리포트마다 상세 화면에서 읽습니다(하루 최대 400건)."),
     ("알림", "DART_NOTIFY", "새 공시 알림 보내기", "bool", "1", ""),
     ("알림", "NTFY_TOPIC", "ntfy 주제", "text?", "", "폰 ntfy 앱에서 구독한 주제 이름. 부동산 앱과 같게 두면 한 곳에서 받습니다."),
+    ("알림", "DART_NOTIFY_DAILY_MAX", "하루 알림 최대 건수", "int:0:200", "15", "넘으면 그날 남은 알림은 보내지 않고, 한도에 도달했다는 안내를 한 번만 보냅니다. 0이면 제한 없음. 시험 알림은 제외."),
+    ("알림", "DART_NOTIFY_QUIET", "알림을 보내지 않는 시간대", "text?", "", "예: 23-7 (밤 11시~아침 7시, 한국 시간). 이 시간에 생긴 알림은 보내지 않고 버려요. 비우면 항상 보냅니다."),
     ("알림", "DART_NOTIFY_MIN_AMOUNT", "알림 기준", "choice", "0", "이보다 작은 매수만 있는 공시는 알리지 않습니다."),
     ("알림", "DART_NOTIFY_EX_NPS", "국민연금 공시는 알리지 않기", "bool", "0", ""),
     ("시장·정책", "DART_MARKET", "시장 지표 받기 (지수·금리·환율·통화량)", "bool", "1",
@@ -324,12 +326,73 @@ def next_auto_run(now=None):
 
 
 # ---------------- 알림 (ntfy) ----------------
+def parse_quiet(text):
+    """'23-7' → (23, 7) (시작 시, 끝 시; 자정을 넘겨도 됨). 비었거나 모양이 틀리면 None"""
+    import re as _re
+    m = _re.fullmatch(r"\s*(\d{1,2})\s*[-~]\s*(\d{1,2})\s*", text or "")
+    if not m:
+        return None
+    a, b = int(m.group(1)), int(m.group(2))
+    return (a, b) if 0 <= a <= 24 and 0 <= b <= 24 and a != b else None
+
+
+def in_quiet(hour, quiet):
+    if not quiet:
+        return False
+    a, b = quiet
+    return (a <= hour < b) if a < b else (hour >= a or hour < b)
+
+
+def notify_gate(title, now=None, state_path=None):
+    """알림을 보내도 되는지: (허용, 이유). 조용한 시간대면 막고, 하루 한도를 넘으면 막되 한도 도달 안내는 하루 한 번만 허용.
+    시험 알림은 늘 허용. 시각은 한국 시간(서버 TZ)."""
+    if title.startswith("DART 알림 시험"):
+        return True, ""
+    now = now or dt.datetime.now()
+    if in_quiet(now.hour, parse_quiet(env("DART_NOTIFY_QUIET", ""))):
+        return False, "조용한 시간"
+    try:
+        cap = int(env("DART_NOTIFY_DAILY_MAX", "15"))
+    except ValueError:
+        cap = 15
+    if cap <= 0:
+        return True, ""
+    path = state_path or (data_dir() / "notify_count.json")
+    st = {}
+    try:
+        st = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    today = now.date().isoformat()
+    if st.get("date") != today:
+        st = dict(date=today, n=0, warned=False)
+    if st["n"] < cap:
+        st["n"] += 1
+        ok, why = True, ""
+    elif not st.get("warned"):
+        st["warned"] = True
+        ok, why = True, "한도 안내"
+    else:
+        ok, why = False, "하루 한도"
+    try:
+        Path(path).write_text(json.dumps(st), encoding="utf-8")
+    except OSError:
+        pass
+    return ok, why
+
+
 def notify(title, message, click="", tags=("chart_with_upwards_trend",)):
-    """ntfy 앱으로 푸시. NTFY_TOPIC이 없으면 화면에만 출력."""
+    """ntfy 앱으로 푸시. NTFY_TOPIC이 없으면 화면에만 출력. 조용한 시간·하루 한도(설정)에 걸리면 보내지 않음."""
     topic = env("NTFY_TOPIC")
     print(f"[알림] {title}\n{message}", flush=True)
     if not topic:
         return False
+    ok, why = notify_gate(title)
+    if not ok:
+        print(f"[알림 보류] {why}: {title}", flush=True)
+        return False
+    if why == "한도 안내":
+        title, message = "오늘 알림 한도에 도달했어요", f"하루 {env('DART_NOTIFY_DAILY_MAX', '15')}건을 넘겨 오늘 남은 알림은 보내지 않아요. 내용은 대시보드에서 확인하세요. (설정 → 알림에서 한도 변경)"
     import requests
     payload = {"topic": topic, "title": title, "message": message, "tags": list(tags)}
     if click:
