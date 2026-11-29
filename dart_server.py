@@ -161,6 +161,8 @@ SETTINGS_SPEC = [
     ("시장·정책", "DART_POLICY", "주식 정책 소식 받기 (보도자료·법령·국회 법안)", "bool", "1",
      "공공데이터포털·법제처·열린국회정보 키를 부동산 앱과 같이 씁니다."),
     ("시장·정책", "DART_POLICY_NOTIFY", "새 정책 소식 알림 보내기", "bool", "1", "첫 수집은 기준선이라 알림이 없습니다."),
+    ("알림", "DART_DISPUTE_ALERT", "지분분쟁 단계 변화 알림", "bool", "0",
+     "분쟁 단계가 새로 '시작'·'치열'이 된 종목을 알립니다. 기본은 꺼짐 — 아이디어 → 지분분쟁 화면에서 직접 보세요."),
     ("알림", "DART_SCORE_NOTIFY", "종합 점수가 크게 바뀐 종목 알림", "bool", "1",
      "아이디어 종합 점수가 7일 사이 10점 넘게 오르거나 내린 종목을 알립니다 (종목당 7일에 한 번, 최대 6개). 점수 기록이 쌓인 뒤(수집 5일 이상)부터 나옵니다."),
     ("알림", "DART_BONDS_NOTIFY", "새 채권·증자 공시 알림", "bool", "1",
@@ -1261,7 +1263,7 @@ def cmd_dispute_sync(args):
     import dispute
     key = read_env_file().get("DART_API_KEY", "") or os.environ.get("DART_API_KEY", "")
     dispute.run_job(str(results_db()), key, str(data_dir() / "dispute_status.json"), log=lambda m: print(m, flush=True))
-    if env("DART_DISPUTE_ALERT", "1") != "0":
+    if env("DART_DISPUTE_ALERT", "0") == "1":
         send_dispute_alerts()
     return 0
 
