@@ -750,6 +750,17 @@ def run_market_policy(log=print):
         except Exception as e:
             out["big_money"] = f"실패: {e}"
             log(f"큰 자금 받기 실패: {e}")
+    if env("DART_BIGMONEY", "1") != "0":        # CFTC COT: 주 1회 나오는 자료라 요청 한 번(최근 8주)만
+        try:
+            import cftc_cot
+            c_ = sqlite3.connect(results_db())
+            try:
+                out["cot"] = cftc_cot.run(c_, weeks=8, log=log)
+            finally:
+                c_.close()
+        except Exception as e:
+            out["cot"] = f"실패: {e}"
+            log(f"COT 받기 실패: {e}")
     if env("DART_MKT_ALERT", "1") != "0":       # 코스피 낙폭·변동성 단계가 바뀌면 푸시 알림 (상태가 바뀔 때만)
         try:
             import market_alert
@@ -1115,6 +1126,19 @@ def bigmoney_run():
         return False, f"시작하지 못했어요: {type(e).__name__}: {str(e)[:100]}"
     threading.Thread(target=proc.wait, daemon=True).start()
     return True, "큰 자금 받기를 시작했어요. 최근 130일을 받아서 1~2분 걸려요."
+
+
+def cot_run():
+    """시장 화면의 'COT 받기': CFTC 금융선물 투자자 유형별 포지션을 바로 받음 (요청 한 번이라 이 프로세스에서). (성공 여부, 안내)"""
+    import cftc_cot
+    conn = sqlite3.connect(results_db())
+    try:
+        n = cftc_cot.run(conn, log=lambda m: print(m, flush=True))
+        return True, f"COT {n}줄을 받았어요."
+    except Exception as e:
+        return False, f"{type(e).__name__}: {str(e)[:160]}"
+    finally:
+        conn.close()
 
 
 def cmd_bigmoney_sync(args):
@@ -2740,7 +2764,7 @@ def cmd_web(args):
                     update_info=update_info, check_update=check_update, start_update=start_update,
                     backup_list=backup_list, backup_busy=backup_busy, backup_start=backup_start,
                     backup_file=backup_file, krx_key=krx_key_now, save_krx_key=save_krx_key,
-                    ext_check=ext_check, news_refresh=news_refresh_web, bills_action=bills_action, legis_prepare=legis_prepare, legis_action=legis_action, event_action=event_action, legstudy_run=legstudy_run, fin_run=fin_run, world_run=world_run, picks_snapshot=picks_snapshot, cancel_update_queue=cancel_update_queue, stop_job=stop_job, job_details=job_details, dispute_run=dispute_run, dispute_tag=dispute_tag, dispute_reset=dispute_reset, dispute_refresh=dispute_refresh, float_run=float_run, foreign_run=foreign_run, bigmoney_run=bigmoney_run, fin_clue_run=fin_clue_run, fin_action=fin_action, datagokr_key=lambda: env_shared("DATA_GO_KR_KEY"))
+                    ext_check=ext_check, news_refresh=news_refresh_web, bills_action=bills_action, legis_prepare=legis_prepare, legis_action=legis_action, event_action=event_action, legstudy_run=legstudy_run, fin_run=fin_run, world_run=world_run, picks_snapshot=picks_snapshot, cancel_update_queue=cancel_update_queue, stop_job=stop_job, job_details=job_details, dispute_run=dispute_run, dispute_tag=dispute_tag, dispute_reset=dispute_reset, dispute_refresh=dispute_refresh, float_run=float_run, foreign_run=foreign_run, bigmoney_run=bigmoney_run, cot_run=cot_run, fin_clue_run=fin_clue_run, fin_action=fin_action, datagokr_key=lambda: env_shared("DATA_GO_KR_KEY"))
     serve(results_db(), host=args.host, port=args.port, child_env=child_env,
           get_key=lambda: read_env_file().get("DART_API_KEY", "") or os.environ.get("DART_API_KEY", ""),
           save_key=save_key, settings_api=settings_api)

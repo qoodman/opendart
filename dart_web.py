@@ -1257,6 +1257,35 @@ def _bigmoney_card(conn, q=None):
             + flash + btn + '</details></div>')
 
 
+def _cot_card(conn, q=None):
+    """시장: CFTC COT — 레버리지드 펀드(헤지펀드·CTA 성격)의 금융선물 순포지션"""
+    import cftc_cot as cot
+    data = cot.load(conn)
+    msg = (q or {}).get("cmsg", "")
+    flash = f'<div class="muted" style="font-size:12px;margin:4px 0">{escape(msg)}</div>' if msg else ""
+    btn = ('<form method="post" action="/cot/run" class="filters" style="margin:6px 0 0">'
+           f'<button>{"COT 새로 받기" if data else "COT 받기"}</button>'
+           '<span class="muted" style="font-size:12px">CFTC 공개 API에서 최근 3년을 받아요(키 불필요, 몇 초). 이후엔 시장 수집 때 주 1회 이어서 쌓여요.</span></form>')
+    head = '<div class="card"><details open><summary><b>헤지펀드·CTA 선물 포지션 — CFTC COT (레버리지드 펀드)</b></summary>'
+    if not data:
+        return head + '<div class="muted" style="font-size:13px">아직 자료가 없어요. 아래 버튼으로 받아 주세요.</div>' + flash + btn + '</details></div>'
+    rows = ""
+    for code, name, grp, sm in data:
+        pc = sm["pct"]
+        tag = ""
+        if pc is not None and sm["n"] >= 52:
+            tag = ' <span class="chip down">순숏 극단</span>' if pc <= 10 else ' <span class="chip up">순롱 극단</span>' if pc >= 90 else ""
+        cls = lambda v: "" if not v else (' class="up"' if v > 0 else ' class="down"')
+        fn = lambda v: "-" if v is None else f"{v:+,.0f}"
+        rows += (f'<tr><td><b>{escape(name)}</b><br><span class="muted" style="font-size:11px">{escape(grp)} · {escape(sm["date"])}</span></td>'
+                 f'<td{cls(sm["lev_net"])}><b>{fn(sm["lev_net"])}</b>{tag}</td><td{cls(sm["d1"])}>{fn(sm["d1"])}</td><td{cls(sm["d4"])}>{fn(sm["d4"])}</td>'
+                 f'<td>{"-" if pc is None else f"{pc:.0f}%"}</td><td>{"-" if sm["pct_oi"] is None else f"{sm['pct_oi']:+.1f}%"}</td><td{cls(sm["am_net"])}>{fn(sm["am_net"])}</td></tr>')
+    return (head + '<div class="muted" style="font-size:12px;margin:4px 0">단위는 계약 수예요. 순포지션 = 롱 − 숏. 분위는 최근 3년 중 지금이 어디쯤인지(10% 이하면 거의 가장 크게 팔아 둔 때, 90% 이상이면 거의 가장 크게 사 둔 때)예요.</div>'
+            f'<div class="scroll"><table><tr><th>선물</th><th>레버리지드 펀드 순포지션</th><th>전주 대비</th><th>4주 전 대비</th><th>3년 분위</th><th>미결제약정 대비</th><th>자산운용사 순포지션</th></tr>{rows}</table></div>'
+            '<div class="muted" style="font-size:11px;margin-top:4px">화요일 기준이고 금요일에 나와 최대 사흘 늦어요. 미국 금융선물(주가지수·VIX·국채·달러·유로·엔)만 있고, 레버리지드 펀드는 헤지펀드·CTA 등을 묶은 분류라 CTA만 따로 볼 수는 없어요. '
+            '한 선물의 포지션이라 다른 곳에서 헤지했을 수 있고, 극단 분위는 반대 방향 전환의 근거가 아니라 쏠림을 알리는 참고예요. 투자 권유가 아닙니다.</div>' + flash + btn + '</details></div>')
+
+
 def _cta_card(conn):
     """시장: 추세추종(CTA) 추정 포지션 — 지수 가격만으로 전형적인 추세추종 규칙을 적용한 어림값"""
     import cta_model as cm
@@ -2100,7 +2129,7 @@ def view_market(conn, q_=None):
             + f'<div class="muted">{escape(i.reason)}</div>'
             + sparkline(i.points)
             + (f'<div class="muted" style="font-size:12px">{escape(i.note)}</div>' if i.note else "") + "</div>")
-    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _cta_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _cot_card(conn, q_) + _cta_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
 
 
 def cycle_brief_card(conn):
@@ -8988,6 +9017,12 @@ def make_handler(db_path, status_path, run_cmd, child_env=None, get_key=None, sa
                 S = settings()
                 ok, why = S["bigmoney_run"]() if "bigmoney_run" in S else (False, "이 서버 버전은 지원하지 않아요")
                 return self._redirect("/market?" + urlencode({"bmsg": ("✔ " if ok else "✖ ") + why}))
+            if path == "/cot/run" and settings_api:
+                n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                self.rfile.read(n)
+                S = settings()
+                ok, why = S["cot_run"]() if "cot_run" in S else (False, "이 서버 버전은 지원하지 않아요")
+                return self._redirect("/market?" + urlencode({"cmsg": ("✔ " if ok else "✖ ") + why}))
             if path == "/float/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "ignore")).items()}
