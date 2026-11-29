@@ -45,6 +45,10 @@ class T(unittest.TestCase):
         nxt = dt.datetime(2026, 11, 30, 9, 0)                 # 다음 날은 다시 시작
         self.assertEqual(ds.notify_gate("x", now=nxt, state_path=self.p), (True, ""))
 
+    def test_default_is_unlimited(self):
+        t = dt.datetime(2026, 11, 29, 12, 0)
+        self.assertTrue(all(ds.notify_gate("x", now=t, state_path=self.p)[0] for _ in range(50)))
+
     def test_cap_zero_is_unlimited(self):
         os.environ["DART_NOTIFY_DAILY_MAX"] = "0"
         t = dt.datetime(2026, 11, 29, 12, 0)

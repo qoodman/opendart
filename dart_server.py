@@ -154,7 +154,6 @@ SETTINGS_SPEC = [
      "목표가·투자의견은 리포트마다 상세 화면에서 읽습니다(하루 최대 400건)."),
     ("알림", "DART_NOTIFY", "새 공시 알림 보내기", "bool", "1", ""),
     ("알림", "NTFY_TOPIC", "ntfy 주제", "text?", "", "폰 ntfy 앱에서 구독한 주제 이름. 부동산 앱과 같게 두면 한 곳에서 받습니다."),
-    ("알림", "DART_NOTIFY_DAILY_MAX", "하루 알림 최대 건수", "int:0:200", "15", "넘으면 그날 남은 알림은 보내지 않고, 한도에 도달했다는 안내를 한 번만 보냅니다. 0이면 제한 없음. 시험 알림은 제외."),
     ("알림", "DART_NOTIFY_QUIET", "알림을 보내지 않는 시간대", "text?", "", "예: 23-7 (밤 11시~아침 7시, 한국 시간). 이 시간에 생긴 알림은 보내지 않고 버려요. 비우면 항상 보냅니다."),
     ("알림", "DART_NOTIFY_MIN_AMOUNT", "알림 기준", "choice", "0", "이보다 작은 매수만 있는 공시는 알리지 않습니다."),
     ("알림", "DART_NOTIFY_EX_NPS", "국민연금 공시는 알리지 않기", "bool", "0", ""),
@@ -352,9 +351,9 @@ def notify_gate(title, now=None, state_path=None):
     if in_quiet(now.hour, parse_quiet(env("DART_NOTIFY_QUIET", ""))):
         return False, "조용한 시간"
     try:
-        cap = int(env("DART_NOTIFY_DAILY_MAX", "15"))
+        cap = int(env("DART_NOTIFY_DAILY_MAX", "0"))
     except ValueError:
-        cap = 15
+        cap = 0
     if cap <= 0:
         return True, ""
     path = state_path or (data_dir() / "notify_count.json")
@@ -392,7 +391,7 @@ def notify(title, message, click="", tags=("chart_with_upwards_trend",)):
         print(f"[알림 보류] {why}: {title}", flush=True)
         return False
     if why == "한도 안내":
-        title, message = "오늘 알림 한도에 도달했어요", f"하루 {env('DART_NOTIFY_DAILY_MAX', '15')}건을 넘겨 오늘 남은 알림은 보내지 않아요. 내용은 대시보드에서 확인하세요. (설정 → 알림에서 한도 변경)"
+        title, message = "오늘 알림 한도에 도달했어요", f"하루 {env('DART_NOTIFY_DAILY_MAX', '0')}건을 넘겨 오늘 남은 알림은 보내지 않아요. 내용은 대시보드에서 확인하세요."
     import requests
     payload = {"topic": topic, "title": title, "message": message, "tags": list(tags)}
     if click:
