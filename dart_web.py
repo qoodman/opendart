@@ -1257,6 +1257,39 @@ def _bigmoney_card(conn, q=None):
             + flash + btn + '</details></div>')
 
 
+def _cta_card(conn):
+    """시장: 추세추종(CTA) 추정 포지션 — 지수 가격만으로 전형적인 추세추종 규칙을 적용한 어림값"""
+    import cta_model as cm
+    import world_markets as wm
+    items = [("코스피", "KOSPI")] + [(n, c) for n, c, _ in wm.INDEXES]
+    rows = ""
+    n_ok = 0
+    for name, sym in items:
+        try:
+            ser = [(d, v) for d, v in wm.index_series(conn, sym) if v]
+        except Exception:
+            continue
+        a = cm.analyze([d for d, _ in ser], [float(v) for _, v in ser])
+        if not a:
+            continue
+        n_ok += 1
+        ex = a["exposure"]
+        tr = {w: (b, dist) for w, b, dist, _ in a["triggers"]}
+        t1 = tr.get(21)
+        dd = lambda v: "-" if v is None else f"{v:+.2f}"
+        side = "롱" if ex > 0.05 else "숏" if ex < -0.05 else "중립"
+        rows += (f'<tr><td><b>{escape(name)}</b><br><span class="muted" style="font-size:11px">{escape(str(a["date"]))}</span></td>'
+                 f'<td class="{"up" if ex > 0 else "down"}"><b>{ex:+.2f}배</b> {side}</td><td>{a["signal"]:+.2f}</td><td>{dd(a["d5"])}</td><td>{dd(a["d20"])}</td>'
+                 f'<td>{a["vol"] * 100:.0f}%</td><td>{("-" if not t1 else f"{t1[0]:,.0f} ({t1[1]:+.1%})")}</td></tr>')
+    head = '<div class="card"><details><summary><b>추세추종(CTA) 추정 포지션 — 지수 가격으로 어림한 값</b></summary>'
+    if not n_ok:
+        return head + '<div class="muted" style="font-size:13px">지수 가격 기록이 없어요. 해외 증시 화면에서 <b>받고 분석하기</b>를 한 번 돌리면 들어와요.</div></details></div>'
+    return (head + '<div class="muted" style="font-size:12px;margin:4px 0">1·3·6·12개월 수익률 부호의 평균(신호) × 변동성 타깃(목표 10%/실현 변동성, 최대 2배)으로 계산한, <b>전형적인 추세추종 규칙의 방향</b>이에요. 실제 CTA의 포지션이 아니에요.</div>'
+            f'<div class="scroll"><table><tr><th>지수</th><th>추정 노출</th><th>신호</th><th>5일 변화</th><th>20일 변화</th><th>실현 변동성(60일)</th><th>1개월 신호가 뒤집히는 가격</th></tr>{rows}</table></div>'
+            '<div class="muted" style="font-size:11px;margin-top:4px">노출 변화가 −이면 같은 규칙을 쓰는 자금이 줄이는 방향이라는 뜻이고, 변동성이 커지면 신호가 그대로여도 노출이 줄어요(변동성 타깃). '
+            '운용사마다 규칙·자산·레버리지가 달라 실제와 크게 다를 수 있고, 금액은 추정하지 않았어요. 뒤집히는 가격은 1개월 전 종가예요. 투자 권유가 아닙니다.</div></details></div>')
+
+
 def _conc_card(conn):
     """시장: 코스피 쏠림 — 상위 종목 비중과 변동성 (두 종목이 지수의 절반이면 분산이 안 돼요)"""
     import concentration as cc
@@ -2067,7 +2100,7 @@ def view_market(conn, q_=None):
             + f'<div class="muted">{escape(i.reason)}</div>'
             + sparkline(i.points)
             + (f'<div class="muted" style="font-size:12px">{escape(i.note)}</div>' if i.note else "") + "</div>")
-    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _cta_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
 
 
 def cycle_brief_card(conn):
