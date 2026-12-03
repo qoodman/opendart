@@ -2175,7 +2175,15 @@ def view_market(conn, q_=None):
             + f'<div class="muted">{escape(i.reason)}</div>'
             + sparkline(i.points)
             + (f'<div class="muted" style="font-size:12px">{escape(i.note)}</div>' if i.note else "") + "</div>")
-    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _bigmoney_card(conn, q_) + _cot_card(conn, q_) + _cta_card(conn) + _f13_card(conn, q_) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+
+
+def view_bigmoney(conn, q):
+    """큰 자금: 선물·현물 투자자별 순매수, CFTC COT(헤지펀드·CTA), 추세추종 추정, SEC 13F 펀드 보유"""
+    intro = ('<div class="card"><b>큰 자금의 움직임</b><div class="muted" style="font-size:13px;margin-top:4px">'
+             '국내 선물·현물에서 외국인·기관이 사고판 흐름(매일), 미국 선물에서 헤지펀드·CTA가 쌓은 포지션(주 1회), 추세추종 규칙으로 어림한 CTA 방향, '
+             '그리고 큰 펀드들의 분기별 미국 주식 보유(13F)를 모았어요. 모두 공개 자료이고 시차가 있어서 <b>지금 이 순간의 포지션이 아니라 흐름을 보는 용도</b>예요.</div></div>')
+    return page("큰 자금", intro + _bigmoney_card(conn, q) + _cot_card(conn, q) + _cta_card(conn) + _f13_card(conn, q))
 
 
 def cycle_brief_card(conn):
@@ -6879,7 +6887,7 @@ def perf_url(**kw):
     return "/ideas?" + urlencode({"t": "perf", **kw})
 
 
-MARKET_HUB = {"/market": "시장 온도", "/cycle": "투자 사이클", "/world": "해외 증시", "/events": "이벤트·테마", "/policy": "정책", "/radar": "대비 레이더", "/diag": "하락 점검", "/crash": "동반 하락 대응", "/bills": "법안·종목", "/news": "속보", "/shorts": "공매도 리포트", "/derivs": "선물·채권", "/calendar": "달력"}
+MARKET_HUB = {"/market": "시장 온도", "/bigmoney": "큰 자금", "/cycle": "투자 사이클", "/world": "해외 증시", "/events": "이벤트·테마", "/policy": "정책", "/radar": "대비 레이더", "/diag": "하락 점검", "/crash": "동반 하락 대응", "/bills": "법안·종목", "/news": "속보", "/shorts": "공매도 리포트", "/derivs": "선물·채권", "/calendar": "달력"}
 
 
 REPORT_HUB = {"/": "보고서", "/new": "새 공시", "/reports": "증권사 리포트"}
@@ -8834,6 +8842,8 @@ def make_handler(db_path, status_path, run_cmd, child_env=None, get_key=None, sa
                     body = view_calendar(conn, q)
                 elif url.path == "/market":
                     body = view_market(conn, q)
+                elif url.path == "/bigmoney":
+                    body = view_bigmoney(conn, q)
                 elif url.path == "/policy":
                     body = view_policy(conn, q)
                 elif url.path == "/reports":
@@ -9098,19 +9108,19 @@ def make_handler(db_path, status_path, run_cmd, child_env=None, get_key=None, sa
                 self.rfile.read(n)
                 S = settings()
                 ok, why = S["bigmoney_run"]() if "bigmoney_run" in S else (False, "이 서버 버전은 지원하지 않아요")
-                return self._redirect("/market?" + urlencode({"bmsg": ("✔ " if ok else "✖ ") + why}))
+                return self._redirect("/bigmoney?" + urlencode({"bmsg": ("✔ " if ok else "✖ ") + why}))
             if path == "/f13/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 self.rfile.read(n)
                 S = settings()
                 ok, why = S["f13_run"]() if "f13_run" in S else (False, "이 서버 버전은 지원하지 않아요")
-                return self._redirect("/market?" + urlencode({"fmsg13": ("✔ " if ok else "✖ ") + why}))
+                return self._redirect("/bigmoney?" + urlencode({"fmsg13": ("✔ " if ok else "✖ ") + why}))
             if path == "/cot/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 self.rfile.read(n)
                 S = settings()
                 ok, why = S["cot_run"]() if "cot_run" in S else (False, "이 서버 버전은 지원하지 않아요")
-                return self._redirect("/market?" + urlencode({"cmsg": ("✔ " if ok else "✖ ") + why}))
+                return self._redirect("/bigmoney?" + urlencode({"cmsg": ("✔ " if ok else "✖ ") + why}))
             if path == "/float/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 form = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "ignore")).items()}
