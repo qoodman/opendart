@@ -210,6 +210,7 @@ def load(conn):
 
 def ensure_px(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS px_last (code TEXT PRIMARY KEY, close REAL, date TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS tv_hist (date TEXT, code TEXT, tv REAL, PRIMARY KEY (date, code))")      # 일별 거래대금(백만원): 테마 거래대금 비중용
 
 
 def sync_last_close(conn, session=None, today=None, log=print):
@@ -217,11 +218,14 @@ def sync_last_close(conn, session=None, today=None, log=print):
     목록의 종가는 마지막으로 마감한 거래일 값이라, 받은 날짜를 함께 적어 둔다."""
     ensure_px(conn)
     closes = {}
-    fetch_listing(session, closes=closes)
+    listing = fetch_listing(session, closes=closes)
     if len(closes) < 100:
         raise RuntimeError("종가를 받지 못했어요")
     d = (today or dt.date.today()).isoformat()
     conn.executemany("INSERT OR REPLACE INTO px_last VALUES (?,?,?)", [(c, v[0], v[1] or d) for c, v in closes.items() if v[0] and v[0] > 0])
+    tvs = [(closes[c][1] or d, c, tv) for c, _n, _m, _mc, tv in listing if c in closes and tv]
+    conn.executemany("INSERT OR REPLACE INTO tv_hist VALUES (?,?,?)", tvs)
+    conn.execute("DELETE FROM tv_hist WHERE date < ?", ((dt.date.fromisoformat(d) - dt.timedelta(days=150)).isoformat(),))
     conn.commit()
     log(f"[최근 종가] {len(closes)}종목")
     return len(closes)

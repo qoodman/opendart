@@ -4953,6 +4953,72 @@ def tenbagger_list(conn):
 _TRN = {"t": 0.0, "v": None}
 
 
+def view_trend(conn, q):
+    """아이디어 → 메가트렌드 흐름: 키워드 급증(말이 먼저 늘어나는 곳) + 올라오는·식어 가는 테마(돈이 옮겨 가는 곳)"""
+    import keyword_trend as kt
+    import theme_flow as tf
+    import legis as lg
+    d = Path(_DATA_DIR["path"] or ".")
+    st = lg.read_status(str(d / "themeflow_status.json"))
+    running = bool(st and st.get("running"))
+    msg = q.get("msg", "")
+    flash = f'<div class="muted" style="font-size:12px;margin:4px 0">{escape(msg)}</div>' if msg else ""
+    a = tf.analyze(conn)
+    btn = ('<form method="post" action="/trend/run" class="filters" style="margin:6px 0 0">'
+           f'<button{" disabled" if running else ""}>{"진행 중…" if running else "테마 흐름 지금 받기"}</button>'
+           '<span class="muted" style="font-size:12px">시장 수집 때 6시간에 한 번 자동으로 쌓여요(키 불필요). 받을 때마다 하루치가 더해져서 날이 갈수록 정확해져요.</span></form>' + status_steps_html(st, running))
+    intro = ('<div class="card"><b>메가트렌드 흐름</b><div class="muted" style="font-size:13px;margin-top:4px">새로 생기거나 커지는 흐름의 <b>후보</b>를 두 가지로 찾아요. '
+             '<b>① 말이 늘어나는 곳</b>: 증권사 리포트·정책·속보 제목에서 최근 2주에 갑자기 많아진 단어(가장 이른 신호지만 잡음도 많아요). '
+             '<b>② 돈이 옮겨 가는 곳</b>: 테마별 거래대금 비중과 등락이 올라오거나 식는 곳(이미 움직인 뒤의 확인). 둘이 같은 곳을 가리키고 몇 달 이어지면 후보로 볼 만해요. '
+             '<b>유행인지 메가트렌드인지는 숫자로 구분되지 않아요</b>. 투자 권유가 아닙니다.</div></div>')
+    # ① 키워드
+    k = kt.build(conn)
+    if not k or not (k["rising"] or k["fading"]):
+        kw = ('<div class="card"><b>① 말이 늘어나는 곳 — 키워드 급증</b><div class="muted" style="font-size:13px;margin-top:4px">'
+              + (f'아직 비교할 제목이 부족해요 (최근 {k["n_recent"]}건·직전 {k["n_base"]}건 — 각각 20건 이상 필요). ' if k else "")
+              + '증권사 리포트(보고서 → 증권사 리포트)·정책·속보가 쌓이면 나와요.</div></div>')
+    else:
+        def row(r):
+            x = "새로 등장" if r["rate_x"] is None else f'{r["rate_x"]:.1f}배'
+            src = ", ".join(f"{k_} {v}" for k_, v in r["src"].items())
+            ex = "<br>".join(f'<span class="muted" style="font-size:11px">· {escape(t[:60])}</span>' for t in r["ex"])
+            return f'<tr><td><b>{escape(r["word"])}</b></td><td>{x}</td><td>{r["recent"]} <span class="muted">(전 {r["base"]})</span></td><td style="font-size:12px">{escape(src)}</td><td>{ex}</td></tr>'
+        fad = ""
+        if k["fading"]:
+            fad = ('<div style="margin-top:8px"><b>잠잠해진 단어</b> <span class="muted" style="font-size:12px">(직전보다 크게 줄어듦)</span> '
+                   + " ".join(f'<span class="chip" style="font-size:11px">{escape(r["word"])} {r["rate_x"]:.1f}배</span>' for r in k["fading"]) + '</div>')
+        kw = ('<div class="card"><details open><summary><b>① 말이 늘어나는 곳 — 키워드 급증</b></summary>'
+              f'<div class="muted" style="font-size:12px;margin:4px 0">최근 2주 {k["n_recent"]}건 vs 그 전 90일 {k["n_base"]}건의 제목에서, 비율이 2배 이상 늘었거나 이전엔 없던 단어예요(종목 이름·일반어 제외, 문서 수 기준).</div>'
+              + (f'<div class="scroll"><table><tr><th>단어</th><th>증가</th><th>최근 문서 수</th><th>출처</th><th>예시 제목</th></tr>{"".join(row(r) for r in k["rising"])}</table></div>' if k["rising"] else '<div class="muted" style="font-size:13px">지금은 뚜렷하게 늘어난 단어가 없어요.</div>') + f'{fad}'
+              '<div class="muted" style="font-size:11px;margin-top:4px">한 번 쏟아진 뉴스나 용어 유행, 같은 보고서의 반복도 단어를 키워요. 제목만 보고 센 값이라 맥락(좋은 일인지 나쁜 일인지)은 몰라요.</div></details></div>')
+    # ② 테마
+    if not a:
+        th = ('<div class="card"><b>② 돈이 옮겨 가는 곳 — 테마 흐름</b><div class="muted" style="font-size:13px;margin-top:4px">아직 자료가 없어요. 아래 버튼으로 받아 주세요.</div>' + flash + btn + '</div>')
+    else:
+        r = tf.rank(a)
+        pc = lambda v: "-" if v is None else f"{v:+.1f}%"
+        cls = lambda v: "" if v is None or v == 0 else (' class="up"' if v > 0 else ' class="down"')
+
+        def trow(t):
+            sx = "-" if t["share_x"] is None else f'{t["share_x"]:.1f}배'
+            sh = "" if t["share"] is None else f'<span class="muted" style="font-size:11px"> ({t["share"]:.1f}%)</span>'
+            return (f'<tr><td><b>{escape(t["name"])}</b><br><span class="muted" style="font-size:11px">{escape(", ".join(t["top"]))}</span></td>'
+                    f'<td{cls(t["chg1"])}>{pc(t["chg1"])}</td><td{cls(t["mom5"])}>{pc(t["mom5"])}</td><td{cls(t["mom20"])}>{pc(t["mom20"])}</td><td{cls(t["mom60"])}>{pc(t["mom60"])}</td>'
+                    f'<td>{sx}{sh}</td><td>{"-" if t["breadth"] is None else f"{t["breadth"]:.0%}"}</td></tr>')
+        hdr = '<tr><th>테마 (거래대금 큰 종목)</th><th>마지막 날</th><th>5일</th><th>20일</th><th>60일</th><th>거래대금 비중<br>(평소 대비)</th><th>오른 종목</th></tr>'
+        rise_h = f'<div class="scroll"><table>{hdr}{"".join(trow(t) for t in r["rising"])}</table></div>' if r["rising"] else '<div class="muted" style="font-size:13px">지금은 뚜렷하게 올라오는 테마가 없어요.</div>'
+        cool_h = f'<div class="scroll"><table>{hdr}{"".join(trow(t) for t in r["cooling"])}</table></div>' if r["cooling"] else '<div class="muted" style="font-size:13px">20일 오르다 최근 식은 테마가 없거나, 20일치 자료가 아직 안 쌓였어요.</div>'
+        note = (f'쌓인 거래일 {a["days"]}일(기준 {escape(a["last"])}) · 거래대금 자료 {a["tv_days"]}일. 5·20·60일 칸은 그만큼 쌓인 뒤에 채워져요. ' if a["days"] < 60 else f'쌓인 거래일 {a["days"]}일(기준 {escape(a["last"])}). ')
+        th = ('<div class="card"><details open><summary><b>② 돈이 옮겨 가는 곳 — 테마 흐름</b></summary>'
+              f'<div class="muted" style="font-size:12px;margin:4px 0">{note}'
+              + ('올라오는 테마는 거래대금 비중이 직전 20거래일 평균의 1.3배 이상이면서 최근 5일 등락이 플러스인 곳이에요(구성 종목 5개 이상).' if r["has_share"] else '거래대금 비중 자료가 쌓이기 전이라 마지막 날 등락률이 큰 순으로 보여요.') + '</div>'
+              f'<div style="margin:6px 0"><span class="chip up">올라오는 테마</span></div>{rise_h}'
+              f'<div style="margin:10px 0 6px"><span class="chip down">식어 가는 테마</span> <span class="muted" style="font-size:12px">20일은 올랐는데 최근 5일이 내리고 거래대금도 줄어든 곳</span></div>{cool_h}'
+              '<div class="muted" style="font-size:11px;margin-top:6px">테마 등락률은 네이버가 주는 그날 구성 종목 평균 등락률을 거래일별로 이어 곱한 값이라 지수가 아니에요(종목 구성이 바뀌면 달라져요). 테마 분류는 사람이 관리해서 틀리거나 늦을 수 있어요. 이미 움직인 것의 확인이지 앞으로의 예측이 아니에요.</div>'
+              + flash + btn + '</details></div>')
+    return page("메가트렌드 흐름", intro + kw + th)
+
+
 def view_turnaround(conn, q):
     """아이디어 → 흑자전환 임박: 아직 영업적자인데 매출이 빠르게 늘고 분기마다 손실이 줄거나 막 분기 흑자로 돌아선 종목"""
     import turnaround as tr
@@ -6487,12 +6553,12 @@ IDEA_TABS = {"overall": "종합", "mine": "내 종목 점수", "cheap": "기관 
              "rank": "종목 순위", "score": "점수표 (오일전문가)", "perf": "운용사 성적표",
              "lynch": "피터 린치", "buffett": "워렌 버핏",
              "graham": "벤저민 그레이엄", "magic": "마법공식", "fscore": "F-스코어", "momentum": "모멘텀",
-             "legis": "입법 영향 기업", "legstudy": "입법 주가 분석", "fin": "재무제표 분석", "dispute": "지분분쟁", "float": "품절주", "tenbagger": "텐배거 후보", "turnaround": "흑자전환 임박", "picks": "투자처", "plan": "집중투자 플랜"}
-IDEA_GROUPS = [["overall", "mine", "cheap", "cluster", "super", "legis", "rank", "lynch", "buffett", "graham", "magic", "fscore", "momentum", "score", "perf", "legstudy", "fin", "dispute", "float", "tenbagger", "turnaround", "picks", "plan"]]     # 위쪽 메뉴의 '아이디어' 하나로 합침 (예전 '분석' 탭들 포함)
+             "legis": "입법 영향 기업", "legstudy": "입법 주가 분석", "fin": "재무제표 분석", "dispute": "지분분쟁", "float": "품절주", "tenbagger": "텐배거 후보", "turnaround": "흑자전환 임박", "picks": "투자처", "plan": "집중투자 플랜", "trend": "메가트렌드 흐름"}
+IDEA_GROUPS = [["overall", "mine", "cheap", "cluster", "super", "legis", "rank", "lynch", "buffett", "graham", "magic", "fscore", "momentum", "score", "perf", "legstudy", "fin", "dispute", "float", "tenbagger", "turnaround", "picks", "plan", "trend"]]     # 위쪽 메뉴의 '아이디어' 하나로 합침 (예전 '분석' 탭들 포함)
 
 
 IDEA_SECTIONS = [("점수", ["picks", "overall", "mine"]), ("투자 방법", ["lynch", "buffett", "graham", "magic", "fscore", "momentum", "plan"]),
-                 ("종목 찾기", ["cheap", "cluster", "super", "legis", "fin", "dispute", "float", "tenbagger", "turnaround", "rank"]), ("평가·성적", ["score", "perf", "legstudy"])]
+                 ("종목 찾기", ["cheap", "cluster", "super", "legis", "fin", "dispute", "float", "tenbagger", "turnaround", "trend", "rank"]), ("평가·성적", ["score", "perf", "legstudy"])]
 
 
 def idea_tab_html(active, link=None):
@@ -6927,6 +6993,12 @@ def view_ideas(conn, q):
         _CTX.pre = idea_tabs_row("picks")
         try:
             return view_picks(conn, q)
+        finally:
+            _CTX.pre = ""
+    if q.get("t") == "trend":
+        _CTX.pre = idea_tabs_row("trend")
+        try:
+            return view_trend(conn, q)
         finally:
             _CTX.pre = ""
     if q.get("t") == "plan":
@@ -9124,6 +9196,12 @@ def make_handler(db_path, status_path, run_cmd, child_env=None, get_key=None, sa
                 S = settings()
                 ok, why = S["bigmoney_run"]() if "bigmoney_run" in S else (False, "이 서버 버전은 지원하지 않아요")
                 return self._redirect("/bigmoney?" + urlencode({"bmsg": ("✔ " if ok else "✖ ") + why}))
+            if path == "/trend/run" and settings_api:
+                n = min(int(self.headers.get("Content-Length") or 0), 4096)
+                self.rfile.read(n)
+                S = settings()
+                ok, why = S["themeflow_run"]() if "themeflow_run" in S else (False, "이 서버 버전은 지원하지 않아요")
+                return self._redirect("/ideas?" + urlencode({"t": "trend", "msg": ("✔ " if ok else "✖ ") + why}))
             if path == "/f13/run" and settings_api:
                 n = min(int(self.headers.get("Content-Length") or 0), 4096)
                 self.rfile.read(n)
