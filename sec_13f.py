@@ -225,6 +225,36 @@ def consensus(data, min_funds=2, top=8):
     return out
 
 
+# 한국과 관련된 미국 상장 종목 (SEC 13F의 종목 이름은 대문자 약식이라 이름 패턴으로 찾음). (패턴, 표시 이름, 구분)
+KOREA_PATTERNS = [
+    (r"\bKOREA\b|\bKOR\b", "한국 ETF·펀드 (이름에 KOREA)", "ETF"),
+    (r"^COUPANG\b", "쿠팡", "기업"), (r"^POSCO\b", "포스코홀딩스 (ADR)", "기업"), (r"^KB FINANCIAL\b", "KB금융 (ADR)", "기업"),
+    (r"^SHINHAN\b", "신한지주 (ADR)", "기업"), (r"^WOORI FINANCIAL\b", "우리금융 (ADR)", "기업"), (r"^SK TELECOM\b", "SK텔레콤 (ADR)", "기업"),
+    (r"^KT CORP\b", "KT (ADR)", "기업"), (r"^LG DISPLAY\b", "LG디스플레이 (ADR)", "기업"), (r"^GRAVITY CO\b", "그라비티", "기업"),
+]
+
+
+def korea_related(data):
+    """load() 결과 → 한국 관련 종목별로 어느 펀드가 얼마나 들고 있고 직전 분기 대비 어땠는지.
+    [dict(name, kind, total(평가액 합), funds=[(펀드, 평가액, 변화)])] 평가액 큰 순. 옵션(콜·풋)은 뺌"""
+    pats = [(re.compile(p), name, kind) for p, name, kind in KOREA_PATTERNS]
+    out = {}
+    for f in data or []:
+        c = f.get("cmp") or {}
+        for r in c.get("rows", []):
+            if r["pc"]:
+                continue
+            issuer = (r["issuer"] or "").upper()
+            for rx, name, kind in pats:
+                if rx.search(issuer):
+                    key = (name, issuer) if kind == "ETF" else (name, name)
+                    d = out.setdefault(key, dict(name=r["issuer"] if kind == "ETF" else name, kind=kind, total=0.0, funds=[]))
+                    d["total"] += r["value"]
+                    d["funds"].append((f["label"], r["value"], "" if c.get("first") else r["kind"]))
+                    break
+    return sorted(out.values(), key=lambda d: -d["total"])
+
+
 def run_job(db_path, status_path, funds, ua, log=print):
     import os
     st = dict(running=True, pid=os.getpid(), started=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), finished="",

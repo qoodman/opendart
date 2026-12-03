@@ -1320,6 +1320,13 @@ def _f13_card(conn, q=None):
         blocks += (f'<details style="margin:6px 0"><summary><b>{escape(f["label"])}</b> <span class="muted" style="font-size:12px">{escape(f["sec_name"])} · {escape(f["report_date"])} 기준 · 보유 {money(f["total"])} · {f["n"]:,}종목'
                    + ("" if not f["prev_total"] else f' · 직전 분기 대비 {(f["total"] / f["prev_total"] - 1):+.0%}') + '</span></summary>'
                    f'<div class="scroll"><table><tr><th>종목</th><th>비중</th><th>평가액</th><th>직전 분기 대비</th></tr>{trs}</table></div>{extra}</details>')
+    kr = sf.korea_related(data)
+    kr_html = ""
+    if kr:
+        kr_rows = "".join(f'<tr><td><b>{escape(d["name"])}</b><br><span class="muted" style="font-size:11px">{escape(d["kind"])}</span></td><td>{money(d["total"])}</td>'
+                          f'<td style="font-size:12px">{escape(", ".join(f"{lab} {money(v)}" + (f" ({k})" if k and k != "유지" else "") for lab, v, k in sorted(d["funds"], key=lambda x: -x[1])[:6]))}</td></tr>' for d in kr[:10])
+        kr_html = ('<div style="margin:8px 0"><b>한국 관련 미국 상장 종목</b> <span class="muted" style="font-size:11px">(한국 ETF·쿠팡·한국 기업 ADR 등, 이름으로 찾은 값이라 빠진 종목이 있을 수 있어요)</span>'
+                   f'<div class="scroll"><table><tr><th>종목</th><th>보유 합계</th><th>보유 펀드 (평가액·직전 분기 대비)</th></tr>{kr_rows}</table></div></div>')
     cons = sf.consensus(data)
     cons_html = ""
     if cons["buy"] or cons["sell"]:
@@ -1328,7 +1335,7 @@ def _f13_card(conn, q=None):
                      f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px"><div><span class="chip up">함께 늘림·신규</span><ul style="margin:4px 0 0 18px;padding:0">{li(cons["buy"])}</ul></div>'
                      f'<div><span class="chip down">함께 줄임·정리</span><ul style="margin:4px 0 0 18px;padding:0">{li(cons["sell"])}</ul></div></div></div>')
     return (head + '<div class="muted" style="font-size:12px;margin:4px 0">운용자산 1억 달러 이상 기관이 분기마다 내는 미국 상장 주식 보유 신고예요. 아래는 평가액 큰 순이고, 변화는 직전 분기와 주식 수를 비교한 값(±5% 안은 유지)이에요.</div>'
-            + cons_html + blocks + '<div class="muted" style="font-size:11px;margin-top:4px">분기 말 기준이고 45일 뒤에 나와서 지금 포지션이 아니에요. 롱 포지션(주식·ETF·옵션)만 있고 공매도·선물·한국 주식은 없어요. 옵션(콜·풋)은 종목 뒤에 표시했어요. '
+            + cons_html + kr_html + blocks + '<div class="muted" style="font-size:11px;margin-top:4px">분기 말 기준이고 45일 뒤에 나와서 지금 포지션이 아니에요. 롱 포지션(주식·ETF·옵션)만 있고 공매도·선물·한국 주식은 없어요. 옵션(콜·풋)은 종목 뒤에 표시했어요. '
             '"이름"은 SEC에 등록된 이름이라 화면의 펀드 이름과 다르면 CIK를 확인해 주세요. 투자 권유가 아닙니다.</div>' + flash + btn + '</details></div>')
 
 
@@ -2183,7 +2190,15 @@ def view_bigmoney(conn, q):
     intro = ('<div class="card"><b>큰 자금의 움직임</b><div class="muted" style="font-size:13px;margin-top:4px">'
              '국내 선물·현물에서 외국인·기관이 사고판 흐름(매일), 미국 선물에서 헤지펀드·CTA가 쌓은 포지션(주 1회), 추세추종 규칙으로 어림한 CTA 방향, '
              '그리고 큰 펀드들의 분기별 미국 주식 보유(13F)를 모았어요. 모두 공개 자료이고 시차가 있어서 <b>지금 이 순간의 포지션이 아니라 흐름을 보는 용도</b>예요.</div></div>')
-    return page("큰 자금", intro + _bigmoney_card(conn, q) + _cot_card(conn, q) + _cta_card(conn) + _f13_card(conn, q))
+    import big_summary
+    sig = big_summary.build(conn)
+    if sig:
+        lis = "".join(f'<li><span class="chip {"up" if t == "up" else "down" if t == "down" else ""}" style="font-size:11px">{"사는 쪽" if t == "up" else "파는 쪽" if t == "down" else "참고"}</span> {escape(x)}</li>' for t, x in sig)
+        summ = ('<div class="card"><b>오늘의 한 줄 요약</b> <span class="muted" style="font-size:12px">아래 카드에서 눈에 띄는 신호만 골랐어요. 방향을 예측하는 게 아니라 관측된 것만 적어요.</span>'
+                f'<ul style="margin:6px 0 0 18px;padding:0;font-size:13px">{lis}</ul></div>')
+    else:
+        summ = '<div class="card"><b>오늘의 한 줄 요약</b><div class="muted" style="font-size:13px">지금은 눈에 띄는 신호가 없거나, 아래 카드의 자료를 아직 안 받았어요.</div></div>'
+    return page("큰 자금", intro + summ + _bigmoney_card(conn, q) + _cot_card(conn, q) + _cta_card(conn) + _f13_card(conn, q))
 
 
 def cycle_brief_card(conn):
