@@ -78,5 +78,20 @@ class T(unittest.TestCase):
         self.assertEqual([g["cusip"] for g in c["gone"]], ["C"])
 
 
+class Cons(unittest.TestCase):
+    def test_consensus(self):
+        def fund(label, rows, gone=()):
+            return dict(label=label, cmp=dict(rows=rows, gone=list(gone)))
+        r = lambda c, k, pc="", v=100.0: dict(cusip=c, issuer=c + "사", pc=pc, value=v, kind=k)
+        g = lambda c, v=50.0: dict(cusip=c, issuer=c + "사", pc="", prev_value=v)
+        data = [fund("A", [r("X", "신규"), r("Y", "증가"), r("Z", "유지"), r("P", "신규", "PUT")], [g("W")]),
+                fund("B", [r("X", "증가"), r("Y", "감소")], [g("W")]),
+                dict(label="C", cmp=dict(rows=[r("X", "신규")], gone=[], first=True))]       # 직전 분기 없는 펀드는 제외
+        out = sf.consensus(data)
+        self.assertEqual([(x["cusip"], x["n"]) for x in out["buy"]], [("X", 2)])
+        self.assertEqual([(x["cusip"], x["n"]) for x in out["sell"]], [("W", 2)])
+        self.assertEqual(sf.consensus(None), {"buy": [], "sell": []})
+
+
 if __name__ == "__main__":
     unittest.main()

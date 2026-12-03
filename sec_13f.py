@@ -195,6 +195,36 @@ def load(conn):
     return sorted(out, key=lambda x: -(x["total"] or 0)) or None
 
 
+def consensus(data, min_funds=2, top=8):
+    """load() 결과 → 여러 펀드가 같은 분기에 함께 움직인 종목: dict(buy=[...], sell=[...]).
+    buy = 신규 편입 또는 주식 수 증가한 펀드가 min_funds곳 이상, sell = 전량 정리 또는 감소. 옵션(콜·풋)은 뺀다.
+    각 항목: dict(issuer, cusip, funds[이름...], value(지금 평가액 합), n)"""
+    agg = {"buy": {}, "sell": {}}
+    for f in data or []:
+        c = f.get("cmp") or {}
+        if c.get("first"):
+            continue                                   # 직전 분기가 없으면 비교 불가
+        for r in c.get("rows", []):
+            if r["pc"]:
+                continue
+            side = "buy" if r["kind"] in ("신규", "증가") else "sell" if r["kind"] == "감소" else None
+            if side:
+                d = agg[side].setdefault(r["cusip"], dict(issuer=r["issuer"], cusip=r["cusip"], funds=[], value=0.0))
+                d["funds"].append(f["label"])
+                d["value"] += r["value"]
+        for r in c.get("gone", []):
+            if r["pc"]:
+                continue
+            d = agg["sell"].setdefault(r["cusip"], dict(issuer=r["issuer"], cusip=r["cusip"], funds=[], value=0.0))
+            d["funds"].append(f["label"])
+            d["value"] += r.get("prev_value", 0.0)
+    out = {}
+    for side, m in agg.items():
+        rows = [dict(v, n=len(v["funds"])) for v in m.values() if len(v["funds"]) >= min_funds]
+        out[side] = sorted(rows, key=lambda r: (-r["n"], -r["value"]))[:top]
+    return out
+
+
 def run_job(db_path, status_path, funds, ua, log=print):
     import os
     st = dict(running=True, pid=os.getpid(), started=dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), finished="",

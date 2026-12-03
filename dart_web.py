@@ -1320,8 +1320,15 @@ def _f13_card(conn, q=None):
         blocks += (f'<details style="margin:6px 0"><summary><b>{escape(f["label"])}</b> <span class="muted" style="font-size:12px">{escape(f["sec_name"])} · {escape(f["report_date"])} 기준 · 보유 {money(f["total"])} · {f["n"]:,}종목'
                    + ("" if not f["prev_total"] else f' · 직전 분기 대비 {(f["total"] / f["prev_total"] - 1):+.0%}') + '</span></summary>'
                    f'<div class="scroll"><table><tr><th>종목</th><th>비중</th><th>평가액</th><th>직전 분기 대비</th></tr>{trs}</table></div>{extra}</details>')
+    cons = sf.consensus(data)
+    cons_html = ""
+    if cons["buy"] or cons["sell"]:
+        li = lambda rows: "".join(f'<li><b>{escape(r["issuer"])}</b> — {r["n"]}곳 <span class="muted" style="font-size:11px">({escape(", ".join(r["funds"][:6]))}{" 외" if r["n"] > 6 else ""})</span></li>' for r in rows) or '<li class="muted">없음</li>'
+        cons_html = ('<div style="margin:6px 0;font-size:13px"><b>여러 펀드가 함께 움직인 종목</b> <span class="muted" style="font-size:11px">(옵션 제외, 2곳 이상)</span>'
+                     f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px"><div><span class="chip up">함께 늘림·신규</span><ul style="margin:4px 0 0 18px;padding:0">{li(cons["buy"])}</ul></div>'
+                     f'<div><span class="chip down">함께 줄임·정리</span><ul style="margin:4px 0 0 18px;padding:0">{li(cons["sell"])}</ul></div></div></div>')
     return (head + '<div class="muted" style="font-size:12px;margin:4px 0">운용자산 1억 달러 이상 기관이 분기마다 내는 미국 상장 주식 보유 신고예요. 아래는 평가액 큰 순이고, 변화는 직전 분기와 주식 수를 비교한 값(±5% 안은 유지)이에요.</div>'
-            + blocks + '<div class="muted" style="font-size:11px;margin-top:4px">분기 말 기준이고 45일 뒤에 나와서 지금 포지션이 아니에요. 롱 포지션(주식·ETF·옵션)만 있고 공매도·선물·한국 주식은 없어요. 옵션(콜·풋)은 종목 뒤에 표시했어요. '
+            + cons_html + blocks + '<div class="muted" style="font-size:11px;margin-top:4px">분기 말 기준이고 45일 뒤에 나와서 지금 포지션이 아니에요. 롱 포지션(주식·ETF·옵션)만 있고 공매도·선물·한국 주식은 없어요. 옵션(콜·풋)은 종목 뒤에 표시했어요. '
             '"이름"은 SEC에 등록된 이름이라 화면의 펀드 이름과 다르면 CIK를 확인해 주세요. 투자 권유가 아닙니다.</div>' + flash + btn + '</details></div>')
 
 
