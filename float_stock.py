@@ -24,8 +24,8 @@ def ensure(conn):
     """)
 
 
-def fetch_listing(session=None, pages=40):
-    """코스피·코스닥 일반 종목 (코드, 이름, 시장, 시총(억), 거래대금(백만)) — 시총 순"""
+def fetch_listing(session=None, pages=40, closes=None):
+    """코스피·코스닥 일반 종목 (코드, 이름, 시장, 시총(억), 거래대금(백만)) — 시총 순. closes에 dict를 주면 {코드: (최근 종가, 거래일)}도 채움"""
     s = session or requests
     out = []
     for mkt in ("KOSPI", "KOSDAQ"):
@@ -53,6 +53,11 @@ def fetch_listing(session=None, pages=40):
                 except (KeyError, ValueError):
                     continue
                 out.append((code, name, mkt, mc, tv))
+                if closes is not None:
+                    try:
+                        closes[code] = (float(str(x.get("closePrice") or "").replace(",", "")), str(x.get("localTradedAt") or "")[:10])
+                    except ValueError:
+                        pass
             time.sleep(0.25)
     return out
 
@@ -201,3 +206,22 @@ def load(conn):
         except ValueError:
             r["detail"] = {}
     return rows
+
+
+def ensure_px(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS px_last (code TEXT PRIMARY KEY, close REAL, date TEXT)")
+
+
+def sync_last_close(conn, session=None, today=None, log=print):
+    """전 종목의 최근 종가를 한 번에 받아 저장 (네이버 시총 목록 80쪽 안팎, 키 불필요). 저장한 종목 수.
+    목록의 종가는 마지막으로 마감한 거래일 값이라, 받은 날짜를 함께 적어 둔다."""
+    ensure_px(conn)
+    closes = {}
+    fetch_listing(session, closes=closes)
+    if len(closes) < 100:
+        raise RuntimeError("종가를 받지 못했어요")
+    d = (today or dt.date.today()).isoformat()
+    conn.executemany("INSERT OR REPLACE INTO px_last VALUES (?,?,?)", [(c, v[0], v[1] or d) for c, v in closes.items() if v[0] and v[0] > 0])
+    conn.commit()
+    log(f"[최근 종가] {len(closes)}종목")
+    return len(closes)

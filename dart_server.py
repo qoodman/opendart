@@ -159,6 +159,8 @@ SETTINGS_SPEC = [
     ("알림", "DART_NOTIFY_EX_NPS", "국민연금 공시는 알리지 않기", "bool", "0", ""),
     ("시장·정책", "DART_MARKET", "시장 지표 받기 (지수·금리·환율·통화량)", "bool", "1",
      "금리·환율·통화량은 한국은행 ECOS 키가 필요합니다. 이 앱 .env에 없으면 부동산 앱 키를 씁니다."),
+    ("시장·정책", "DART_LASTPX", "종목 목록에 최근 종가 표시용 받기", "bool", "1",
+     "시장 수집 때 하루 한 번 코스피·코스닥 전 종목의 마지막 종가를 받아 둡니다 (네이버 시총 목록 80쪽 안팎, 키 불필요)."),
     ("시장·정책", "DART_BIGMONEY", "큰 자금 흐름 받기 (선물·현물 투자자별 순매수)", "bool", "1",
      "시장 수집 때 코스피200 선물·코스피·코스닥의 개인·외국인·기관 순매수를 최근 며칠치 받아 쌓습니다 (네이버, 키 불필요)."),
     ("시장·정책", "SEC_13F_FUNDS", "13F로 볼 펀드 목록", "text?", "",
@@ -805,6 +807,19 @@ def run_market_policy(log=print):
         except Exception as e:
             out["concentration"] = f"실패: {e}"
             log(f"코스피 쏠림 받기 실패: {e}")
+    if env("DART_LASTPX", "1") != "0":          # 종목 목록의 '최근 종가': 전 종목을 목록 한 번 훑어서 (하루 1회)
+        try:
+            import float_stock
+            c_ = sqlite3.connect(results_db())
+            try:
+                float_stock.ensure_px(c_)
+                done = c_.execute("SELECT 1 FROM px_last WHERE date=? LIMIT 1", (dt.date.today().isoformat(),)).fetchone()
+                out["last_px"] = "오늘 받음" if done else float_stock.sync_last_close(c_, log=log)
+            finally:
+                c_.close()
+        except Exception as e:
+            out["last_px"] = f"실패: {e}"
+            log(f"최근 종가 받기 실패: {e}")
     if env("DART_BIGMONEY", "1") != "0":        # 시장 화면 '큰 자금': 선물·현물 투자자별 순매수 (네이버, 최근 며칠만 가볍게)
         try:
             import big_money

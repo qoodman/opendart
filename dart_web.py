@@ -4062,7 +4062,7 @@ def view_fin(conn, q):
         hp_ = hist_pts.get(r["code"]) or []
         pos_t = "" if not ip_ else f'<span title="{escape(ip_[3])}">{ip_[0]}/{ip_[1]}위</span>'
         trd_t = "" if len(hp_) < 2 else " → ".join(f"{v:.0f}" for v in hp_) + f' <span class="{"up" if hp_[-1] > hp_[-2] else "down" if hp_[-1] < hp_[-2] else ""}">{"▲" if hp_[-1] > hp_[-2] else "▼" if hp_[-1] < hp_[-2] else "─"}</span>'
-        trs += (f'<tr><td>{star(r["code"])}</td><td><a href="/ideas?{urlencode({"t": "fin", "code": r["code"]})}"><b>{escape(r["name"] or r["code"])}</b></a> {halt_badge(conn, r["code"])}<br><span class="muted" style="font-size:11px">{escape(r["code"])} · {escape(_fin_label(r))}</span></td>'
+        trs += (f'<tr><td>{star(r["code"])}</td><td><a href="/ideas?{urlencode({"t": "fin", "code": r["code"]})}"><b>{escape(r["name"] or r["code"])}</b></a> {row_badges(conn, r["code"])}<br><span class="muted" style="font-size:11px">{escape(r["code"])} · {escape(_fin_label(r))}</span></td>'
                 f'<td><span class="chip {cls}" style="font-weight:700">{r["grade"]} {int(r["score"])}</span><br><span class="muted" style="font-size:10px">{parts}</span></td>'
                 f'<td style="font-size:12px">{pos_t}<br><span class="muted">{trd_t}</span></td><td>{_fin_pct(m.get("rev_yoy"))}</td><td>{turn_t}</td><td>{opm_t}</td><td>{roe_t}</td><td>{cash_t}</td><td>{debt_t}</td><td>{warn_t}</td><td style="font-size:12px">{clue_t}</td><td style="font-size:12px">{rep_t}</td>'
                 f'<td class="muted" style="font-size:12px">{pp_t}<br>{_mcap_text(mc.get(r["code"]))}{px_t}</td></tr>')
@@ -4850,6 +4850,36 @@ def halt_set(conn):
     return th.halted(conn)
 
 
+_PX = {"t": 0.0, "v": {}}
+
+
+def px_last_map(conn):
+    """{코드: (최근 종가, 거래일)} — px_last(전 종목 목록에서 하루 한 번 받음), 60초 재사용"""
+    if time.time() - _PX["t"] < 60 and _PX["v"]:
+        return _PX["v"]
+    try:
+        v = {c: (p, d) for c, p, d in conn.execute("SELECT code, close, date FROM px_last")}
+    except sqlite3.Error:
+        v = {}
+    _PX.update(t=time.time(), v=v)
+    return v
+
+
+def px_chip(conn, code):
+    """'종가 12,300원 (11/27)' 작은 칩. 받아 둔 값이 없으면 빈 문자열"""
+    r = px_last_map(conn).get(code)
+    if not r:
+        return ""
+    d = str(r[1] or "")
+    dd = f" ({d[5:7]}/{d[8:10]})" if len(d) >= 10 else ""
+    return f'<span class="chip" style="font-size:11px" title="마지막으로 마감한 거래일의 종가예요 (네이버 증권)">종가 <b>{won(r[0])}원</b>{dd}</span> '
+
+
+def row_badges(conn, code):
+    """종목 목록 한 줄에 붙는 표시: 최근 종가 + 거래정지"""
+    return px_chip(conn, code) + halt_badge(conn, code)
+
+
 def halt_badge(conn, code):
     return '<span class="chip warn" style="font-size:10px" title="거래정지 중인 종목이에요 (네이버 증권 기준, 하루 한 번 갱신)">🚫 거래정지</span> ' if code in halt_set(conn) else ""
 
@@ -4931,7 +4961,7 @@ def view_turnaround(conn, q):
         tr_ = " → ".join(f'{lab} {v:.0%}' for lab, v in r["trend"]) if r["trend"] else ""
         vh = val_html(conn, r["code"])
         body += (f'<div style="border-top:1px solid var(--line);padding:8px 0"><div><a href="/ideas?{urlencode({"t": "fin", "code": r["code"]})}"><b>{escape(r["name"])}</b></a> '
-                 f'<span class="muted" style="font-size:12px">{escape(r["code"])}</span> {halt_badge(conn, r["code"])}<span class="chip {"up" if r["score"] >= 70 else ""}" style="font-weight:700">{r["score"]}</span>'
+                 f'<span class="muted" style="font-size:12px">{escape(r["code"])}</span> {row_badges(conn, r["code"])}<span class="chip {"up" if r["score"] >= 70 else ""}" style="font-weight:700">{r["score"]}</span>'
                  + (' <span class="chip up" style="font-size:11px">이번 분기 흑자</span>' if r["q_profit"] else "")
                  + (f' <span class="chip down" style="font-size:11px">{r["up"]}분기 연속 개선</span>' if r["up"] >= 2 else "")
                  + (f' <span class="chip" style="font-size:11px">시총 {r["mcap"]:,.0f}억</span>' if r.get("mcap") else "")
@@ -4981,7 +5011,7 @@ def view_tenbagger(conn, q):
     for r in sel[:60]:
         pt = " · ".join(f"{k} {v}" for k, v in r["parts"].items())
         body += (f'<div style="border-top:1px solid var(--line);padding:8px 0"><div><a href="/ideas?{urlencode({"t": "fin", "code": r["code"]})}"><b>{escape(r["name"])}</b></a> '
-                 f'<span class="muted" style="font-size:12px">{escape(r["code"])} · {escape(r["period"])}</span> {halt_badge(conn, r["code"])}<span class="chip {"up" if r["score"] >= 70 else ""}" style="font-weight:700">{r["score"]}</span>'
+                 f'<span class="muted" style="font-size:12px">{escape(r["code"])} · {escape(r["period"])}</span> {row_badges(conn, r["code"])}<span class="chip {"up" if r["score"] >= 70 else ""}" style="font-weight:700">{r["score"]}</span>'
                  + (f' <span class="chip" style="font-size:11px">시총 {r["mcap"]:,.0f}억</span>' if r.get("mcap") else ' <span class="chip warn" style="font-size:11px">시총 모름</span>')
                  + (f' <span class="chip" style="font-size:11px">실질 유통 {r["float_real"]:.0f}%</span>' if r.get("float_real") is not None else "")
                  + f' {dispute_chip(conn, r["code"])}</div><div class="muted" style="font-size:11px">{escape(pt)}</div>'
@@ -5060,7 +5090,7 @@ def view_float(conn, q):
         if r["holder_pct"] and r["holder_pct"] >= 70:
             flags.append(f'최대주주 측 {r["holder_pct"]:.0f}%')
         chip = fin_chip(conn, r["code"], long=False) + " " + dispute_chip(conn, r["code"])
-        body += (f'<div style="border-top:1px solid var(--line);padding:8px 0"><div><a href="/stock?code={quote(r["code"])}"><b>{escape(r["name"])}</b></a> <span class="muted" style="font-size:12px">{escape(r["code"])} · {escape(r["market"])}</span> {halt_badge(conn, r["code"])}'
+        body += (f'<div style="border-top:1px solid var(--line);padding:8px 0"><div><a href="/stock?code={quote(r["code"])}"><b>{escape(r["name"])}</b></a> <span class="muted" style="font-size:12px">{escape(r["code"])} · {escape(r["market"])}</span> {row_badges(conn, r["code"])}'
                  f'<span class="chip down" style="font-weight:700">실질 유통 {r["float_real"]:.1f}%</span> <span class="chip">유통 {r["float_pct"]:.1f}%</span> {chip}</div>'
                  f'<div class="muted" style="font-size:12px">시총 {r["mcap"]:,.0f}억 · 최대주주 측 {r["holder_pct"]:.1f}% · 자기주식 {(r["treasury_pct"] or 0):.1f}%'
                  + (f' · 5% 보유자 {escape(ext_t)}' if ext_t else "") + (f' · 회전율 {r["turnover"]:.2f}%' if r["turnover"] is not None else "") + '</div>'
@@ -5389,7 +5419,7 @@ def view_dispute(conn, q):
             if mt:
                 dd_ = (dt.date.fromisoformat(mt["date"]) - dt.date.today()).days
                 mt_t = f'<span class="chip down" style="font-weight:700">📅 주총 {"오늘" if dd_ == 0 else f"D-{dd_}" if dd_ > 0 else f"{-dd_}일 전"} ({escape(mt["date"])})</span> '
-            body += (f'<div style="border-top:1px solid var(--line);padding:8px 0"><div><a href="/ideas?{urlencode({"t": "dispute", "code": s_["code"]})}"><b>{escape(s_["name"] or s_["code"])}</b></a> <span class="muted" style="font-size:12px">{escape(s_["code"])}</span> {halt_badge(conn, s_["code"])}'
+            body += (f'<div style="border-top:1px solid var(--line);padding:8px 0"><div><a href="/ideas?{urlencode({"t": "dispute", "code": s_["code"]})}"><b>{escape(s_["name"] or s_["code"])}</b></a> <span class="muted" style="font-size:12px">{escape(s_["code"])}</span> {row_badges(conn, s_["code"])}'
                      f'<span class="chip {DSP_CLS.get(lv, "")}" style="font-weight:700">{lv}</span> <span class="muted" style="font-size:12px">점수 {s_["score"]:.1f}' + (f' · 최근 신호 {escape(ev["last"])}' if ev.get("last") else "") + f'</span> {fin_chip(conn, s_["code"], False)}</div>'
                      f'<div style="margin:3px 0">{mt_t}{phase_html(pl, True)} {kinds}</div><div style="font-size:12px;margin:2px 0">{base_html(sc)}</div><div style="font-size:12px;margin:2px 0">{val_html(conn, s_["code"])}</div>{gap}{sw_t}{rs_}{_dsp_events_html(pl.get("events") or [], 3)}</div>')
         more = f'<div class="muted" style="font-size:12px">{len(items)}개 중 60개만 보여 줘요 (찾기로 좁혀 보세요).</div>' if len(items) > 60 else ""
