@@ -6557,8 +6557,9 @@ IDEA_TABS = {"overall": "종합", "mine": "내 종목 점수", "cheap": "기관 
 IDEA_GROUPS = [["overall", "mine", "cheap", "cluster", "super", "legis", "rank", "lynch", "buffett", "graham", "magic", "fscore", "momentum", "score", "perf", "legstudy", "fin", "dispute", "float", "tenbagger", "turnaround", "picks", "plan", "trend"]]     # 위쪽 메뉴의 '아이디어' 하나로 합침 (예전 '분석' 탭들 포함)
 
 
-IDEA_SECTIONS = [("점수", ["picks", "overall", "mine"]), ("투자 방법", ["lynch", "buffett", "graham", "magic", "fscore", "momentum", "plan"]),
-                 ("종목 찾기", ["cheap", "cluster", "super", "legis", "fin", "dispute", "float", "tenbagger", "turnaround", "trend", "rank"]), ("평가·성적", ["score", "perf", "legstudy"])]
+IDEA_SECTIONS = [("한눈에", ["picks", "overall", "mine", "rank"]), ("투자 기법", ["lynch", "buffett", "graham", "magic", "fscore", "momentum"]),
+                 ("수급·지분", ["cheap", "cluster", "super", "dispute", "float"]), ("성장·변화", ["tenbagger", "turnaround", "trend", "fin", "legis"]),
+                 ("검증·도구", ["score", "perf", "legstudy", "plan"])]
 
 
 def idea_tab_html(active, link=None):
@@ -6968,7 +6969,11 @@ def perf_url(**kw):
     return "/ideas?" + urlencode({"t": "perf", **kw})
 
 
-MARKET_HUB = {"/market": "시장 온도", "/bigmoney": "큰 자금", "/cycle": "투자 사이클", "/world": "해외 증시", "/events": "이벤트·테마", "/policy": "정책", "/radar": "대비 레이더", "/diag": "하락 점검", "/crash": "동반 하락 대응", "/bills": "법안·종목", "/news": "속보", "/shorts": "공매도 리포트", "/derivs": "선물·채권", "/calendar": "달력"}
+MARKET_GROUPS = [("지금", ["/market", "/bigmoney", "/news", "/calendar", "/shorts"]),
+                 ("위험 대비", ["/diag", "/radar", "/crash", "/derivs"]),
+                 ("큰 그림", ["/cycle", "/world", "/events", "/policy", "/bills"])]
+_MARKET_NAMES = {"/market": "시장 온도", "/bigmoney": "큰 자금", "/cycle": "투자 사이클", "/world": "해외 증시", "/events": "이벤트·테마", "/policy": "정책", "/radar": "대비 레이더", "/diag": "하락 점검", "/crash": "동반 하락 대응", "/bills": "법안·종목", "/news": "속보", "/shorts": "공매도 리포트", "/derivs": "선물·채권", "/calendar": "달력"}
+MARKET_HUB = {k: _MARKET_NAMES[k] for _, keys in MARKET_GROUPS for k in keys}      # 묶음 순서대로
 
 
 REPORT_HUB = {"/": "보고서", "/new": "새 공시", "/reports": "증권사 리포트"}
@@ -6976,7 +6981,11 @@ REPORT_HUB = {"/": "보고서", "/new": "새 공시", "/reports": "증권사 리
 
 def hub_tabs_row(path):
     """시장·보고서 묶음 화면 맨 위의 탭 줄. 묶음에 안 속한 화면은 빈 문자열."""
-    for hub in (MARKET_HUB, REPORT_HUB):
+    if path in MARKET_HUB:
+        chip = lambda k: (f'<b class="chip" style="background:var(--accent);color:var(--bg)">{MARKET_HUB[k]}</b>' if k == path else f'<a class="chip" href="{k}">{MARKET_HUB[k]}</a>')
+        return '<div style="margin:0 0 8px">' + "".join(
+            f'<div style="margin:0 0 4px"><span class="muted" style="font-size:12px;margin-right:4px">{label}</span>{" ".join(chip(k) for k in keys)}</div>' for label, keys in MARKET_GROUPS) + '</div>'
+    for hub in (REPORT_HUB,):
         if path in hub:
             return '<div style="margin:0 0 8px">' + " ".join(
                 (f'<b class="chip" style="background:var(--accent);color:var(--bg)">{v}</b>' if k == path else
