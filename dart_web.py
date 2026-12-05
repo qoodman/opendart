@@ -1656,11 +1656,14 @@ def view_crash(conn, q):
     check = ('<div class="card"><b>5. 투자 전에 먼저 점검할 것</b><ul style="margin:6px 0 0 18px">'
              '<li><b>생활비 6~12개월치 현금</b>이 따로 있는지 — 없으면 바닥에서 강제로 팔게 돼요.</li>'
              '<li><b>빚</b>: 변동금리·단기 만기 대출이 있으면 상환이나 만기 조정이 확실한 수익이에요. 부동산이 같이 내리면 레버리지가 가장 위험해요.</li>'
-             '<li><b>내 한도 줄이기</b>: 시장 화면의 변동성 한도 카드처럼, 변동성이 커지면 투자 한도를 먼저 줄이는 방법이 있어요.</li>'
+             '<li><b>내 한도 줄이기</b>: 이 화면 위쪽 변동성 한도 카드처럼, 변동성이 커지면 투자 한도를 먼저 줄이는 방법이 있어요.</li>'
              '<li><b>분할 규칙은 미리 적어 두기</b>: 낙폭 구간마다 어느 만큼 살지 정해 두면 공포 속에서 판단하지 않아도 돼요.</li>'
              '<li><b>하나가 아니라 유형이 다른 자산</b>: 위 2번 표처럼 유형이 바뀌면 방어가 되는 자산도 바뀌어요.</li></ul>'
              '<div class="muted" style="font-size:12px;margin-top:6px">관련 화면: <a href="/cycle">투자 사이클</a> · <a href="/diag">하락 점검</a> · <a href="/ideas?t=picks">투자처(해외·다자산)</a> · <a href="/world">해외 증시 ETF</a></div></div>')
-    return page("동반 하락 대응", intro + _fresh_card(conn) + _vol_card(conn) + _foreign_card(conn, q) + _conc_card(conn) + _nps_card(conn) + diag + past + _stress_card(conn) + split + _plan_card(conn) + alloc + check)
+    short = ('<div class="muted" style="font-size:12px;margin:0 0 8px">외국인 지분·코스피 쏠림은 <a href="/market">시장 온도</a> 화면에 있어요.</div>')
+    more = ('<details class="card"><summary><b>과거 하락 자세히 보기</b> <span class="muted" style="font-size:12px">(구간별 자산 성적 · 분할 매수 연구 · 자산배분 비교)</span></summary>'
+            + past + split + alloc + '</details>')
+    return page("동반 하락 대응", intro + short + diag + _vol_card(conn) + _stress_card(conn) + _nps_card(conn) + _plan_card(conn) + check + more)
 
 
 def view_derivs(conn, q):
@@ -2182,7 +2185,7 @@ def view_market(conn, q_=None):
             + f'<div class="muted">{escape(i.reason)}</div>'
             + sparkline(i.points)
             + (f'<div class="muted" style="font-size:12px">{escape(i.note)}</div>' if i.note else "") + "</div>")
-    return page("시장", hero + cycle_brief_card(conn) + _vol_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + _nps_card(conn) + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
+    return page("시장", hero + cycle_brief_card(conn) + _foreign_card(conn, q_) + _conc_card(conn) + '<div class="muted" style="font-size:12px;margin:0 0 8px">변동성 한도·국민연금 계산기는 <a href="/crash">동반 하락 대응</a> 화면에 있어요.</div>' + events_brief_card(conn) + "".join(cards) + presidents_card(conn))
 
 
 def view_bigmoney(conn, q):
